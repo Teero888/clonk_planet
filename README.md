@@ -13,16 +13,7 @@ This is a port of Clonk Planet (originally released in 1999-2000 by RedWolf Desi
 
 Ready to play builds for Linux and Windows are on the [releases page](../../releases): extract the archive
 and run `clonk_launcher` (`clonk_launcher.exe`). The game folder is written to (players, savegames), so
-extract it somewhere writable. The Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, ...).
-
-## Status
-
-* Engine: Ported to OpenGL, GLFW, and miniaudio. Runs on Linux and Windows (64 bit, built with MinGW-w64).
-* Launcher: Recreated from the original Planet.exe: main window with player and developer view, new / rename / delete / drag & drop, scenario properties, options, network games, registration, quick start screen and the help file.
-* Networking: Works, you can open lobbies and join servers. A simple masterserver is also included since the official one from [clonk.de](http://www.clonk.de/) doesn't work anymore.
-* Audio: DirectSound interface is wrapped to miniaudio. MIDI playback is synthesized using a standalone helper binary (clonk_midi) with TinySoundFont and TinyMidiLoader, using the FluidR3 General MIDI soundfont (Ogg Vorbis compressed SF3 from MuseScore, see `planet_data/FluidR3Mono_License.md`).
-* Joysticks: Implemented via GLFW events in standard/src/StdJoystick.cpp, configured on the Gamepad page of the launcher options.
-* Console / Editor: Currently not implemented since porting the windows UI requires some effort.
+extract it somewhere writable. The Linux build needs glibc 2.35 or newer.
 
 ## Building on Linux
 
@@ -57,12 +48,6 @@ pacman -S --needed zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,glfw,glew,freetype
 cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
-
-## Creating a release
-
-`cmake --install build --prefix <folder>` creates a self-contained game folder: the programs, the game data and the libraries they need (Qt, GLFW, GLEW, ...; on Linux in `lib/`, core system libraries like glibc, OpenGL and X11 are expected on the system). `-DCLONK_BUILD_LAUNCHER=OFF` builds only the engine.
-
-The GitHub workflow builds and tests both platforms on every push and uploads the game folders; pushing a tag `v*` (e.g. `git tag v1.0.0 && git push origin v1.0.0`) publishes them as a release.
 
 ## How to Run
 
