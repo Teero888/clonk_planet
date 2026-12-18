@@ -9,6 +9,7 @@ find_package(GLEW REQUIRED)
 find_package(glfw3 REQUIRED)
 find_package(Freetype REQUIRED)
 find_package(ZLIB REQUIRED)
+find_package(Threads REQUIRED)
 
 if(UNIX)
     add_definitions(-DLINUX)
@@ -48,31 +49,31 @@ add_custom_target(planet_data_sync ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/planet_data" "${CMAKE_BINARY_DIR}/"
     COMMENT "Syncing game resources"
 )
+# The music's instruments, Windows' gm.dls, if a copy is in the source folder for testing: to the
+# build folder only, never installed (Microsoft's to distribute, players bring their own)
+if(EXISTS "${CMAKE_SOURCE_DIR}/gm.dls")
+    add_custom_command(TARGET planet_data_sync POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/gm.dls" "${CMAKE_BINARY_DIR}/gm.dls")
+endif()
 
 set(EXTRA_LIBS "")
 if(UNIX)
     list(APPEND EXTRA_LIBS m)
 elseif(WIN32)
-    list(APPEND EXTRA_LIBS ws2_32)
+    # winmm: the music plays on the system's MIDI synthesizer
+    list(APPEND EXTRA_LIBS ws2_32 winmm)
 endif()
+
+# miniaudio loads the audio backends at runtime
+list(APPEND EXTRA_LIBS Threads::Threads ${CMAKE_DL_LIBS})
 
 add_executable(clonk ${SRC_FILES})
 target_link_libraries(clonk PRIVATE OpenGL::GL GLEW::GLEW glfw ZLIB::ZLIB ${FREETYPE_LIBRARIES} ${EXTRA_LIBS})
 add_dependencies(clonk planet_data_sync)
-
-set(MIDI_LIBS "")
-if(UNIX)
-    list(APPEND MIDI_LIBS m dl pthread)
-endif()
-
-add_executable(clonk_midi launcher/clonk_midi.cpp)
-target_link_libraries(clonk_midi PRIVATE ${MIDI_LIBS})
 if(MINGW)
     # Windows 7 API level: newer headers emit inline wrappers for Windows 10 only functions
     target_compile_definitions(clonk PRIVATE _WIN32_WINNT=0x0601)
-    target_compile_definitions(clonk_midi PRIVATE _WIN32_WINNT=0x0601)
 endif()
-add_dependencies(clonk_midi planet_data_sync)
 
 set(MS_LIBS "")
 if(UNIX)
@@ -92,16 +93,22 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 COMPONENTS Widgets Multimedia REQUIRED)
+find_package(Qt6 COMPONENTS Widgets Network REQUIRED)
 
 file(GLOB LAUNCHER_SRC_FILES CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/launcher/src/*.cpp
     ${CMAKE_SOURCE_DIR}/launcher/src/*.h
 )
 
-add_executable(clonk_launcher ${LAUNCHER_SRC_FILES} standard/src/StdIniRegistry.cpp)
+# Frontend sounds with miniaudio (shared with the tests), music with the engine's MIDI player
+add_library(launcher_miniaudio OBJECT standard/src/MiniAudio.cpp)
+add_executable(clonk_launcher ${LAUNCHER_SRC_FILES} standard/src/StdIniRegistry.cpp
+    standard/src/MidiPlayer.cpp $<TARGET_OBJECTS:launcher_miniaudio>)
 
-target_link_libraries(clonk_launcher PRIVATE Qt6::Widgets Qt6::Multimedia ZLIB::ZLIB)
+target_link_libraries(clonk_launcher PRIVATE Qt6::Widgets Qt6::Network ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(clonk_launcher PRIVATE winmm)
+endif()
 add_dependencies(clonk_launcher planet_data_sync)
 
 # Copy launcher resource folders to build directory
@@ -118,8 +125,9 @@ target_link_libraries(test_groupedit PRIVATE Qt6::Core ZLIB::ZLIB)
 add_test(NAME groupedit COMMAND test_groupedit "${CMAKE_SOURCE_DIR}/planet_data")
 
 add_executable(test_explorer tests/test_explorer.cpp launcher/src/ExplorerModel.cpp launcher/src/GroupEdit.cpp
-    launcher/src/C4Group.cpp launcher/src/C4TextDoc.cpp launcher/src/LauncherRes.cpp launcher/src/Utils.cpp)
-target_link_libraries(test_explorer PRIVATE Qt6::Widgets Qt6::Multimedia ZLIB::ZLIB)
+    launcher/src/C4Group.cpp launcher/src/C4TextDoc.cpp launcher/src/LauncherRes.cpp launcher/src/Utils.cpp
+    launcher/src/SoundPlayer.cpp $<TARGET_OBJECTS:launcher_miniaudio>)
+target_link_libraries(test_explorer PRIVATE Qt6::Widgets ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
 add_test(NAME explorer COMMAND test_explorer "${CMAKE_SOURCE_DIR}/planet_data" "${CMAKE_SOURCE_DIR}/launcher/data")
 set_tests_properties(explorer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -133,7 +141,7 @@ endif() # CLONK_BUILD_LAUNCHER
 # Everything is placed next to the executables like in the original installation; the launcher
 # and the engine write players, savegames and scenarios into that folder.
 
-set(CLONK_PROGRAMS clonk clonk_midi masterserver)
+set(CLONK_PROGRAMS clonk masterserver)
 if(CLONK_BUILD_LAUNCHER)
     list(APPEND CLONK_PROGRAMS clonk_launcher)
 endif()
@@ -163,7 +171,7 @@ if(WIN32 OR (UNIX AND NOT APPLE))
     endif()
     if(WIN32)
         set(CLONK_DEPLOY_WINDOWS TRUE)
-        set(CLONK_QT_PLUGINS "platforms/qwindows.dll" "multimedia/*.dll")
+        set(CLONK_QT_PLUGINS "platforms/qwindows.dll")
         # the MinGW / MSYS2 directories with the DLLs (in order of preference)
         get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
         set(dll_dirs "${compiler_dir}")
@@ -175,7 +183,8 @@ if(WIN32 OR (UNIX AND NOT APPLE))
         set(CLONK_DEPLOY_SYSTEM_REGEXES ".*[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\].*")
     else()
         set(CLONK_DEPLOY_WINDOWS FALSE)
-        set(CLONK_QT_PLUGINS "platforms/libqxcb.so" "platforms/libqwayland*.so" "platforms/libqoffscreen.so" "platforminputcontexts/*.so"
+        set(CLONK_QT_PLUGINS "platforms/libqxcb.so" "platforms/libqwayland*.so" "platforms/libqoffscreen.so"
+            "platforminputcontexts/libcomposeplatforminputcontextplugin.so" "platforminputcontexts/libibusplatforminputcontextplugin.so"
             "xcbglintegrations/*.so" "wayland-shell-integration/*.so" "wayland-decoration-client/*.so"
             "wayland-graphics-integration-client/*.so")
         set(CLONK_DEPLOY_SEARCH_DIRS "")

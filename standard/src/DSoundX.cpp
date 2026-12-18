@@ -54,8 +54,9 @@ CSoundObject *DSndObjCreate(BYTE *bpWaveBuf, int iWaveSize, int iConcurrent) {
     }
     pSO->decoders.push_back(pDecoder);
 
+    // Plain playback like a DirectSound buffer: the engine sets the volume, there are no 3D sounds
     ma_sound *pSound = new ma_sound();
-    result = ma_sound_init_from_data_source(&g_maEngine, pDecoder, 0, NULL, pSound);
+    result = ma_sound_init_from_data_source(&g_maEngine, pDecoder, MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_NO_PITCH, NULL, pSound);
     if (result != MA_SUCCESS) {
       delete pSound;
       DSndObjDestroy(pSO);
@@ -87,12 +88,13 @@ BOOL DSndObjPlay(CSoundObject *pSO, DWORD dwPlayFlags) {
 
   ma_sound *pSound = pSO->sounds[pSO->iCurrent];
 
+  // Like DSndObjGetFreeBuffer of the original: a playing sound is not restarted, the next buffer
+  // is used if there are more (stopping it if it plays too)
   if (ma_sound_is_playing(pSound)) {
-    if (pSO->iAlloc > 1) {
-      int next = (pSO->iCurrent + 1) % pSO->iAlloc;
-      pSound = pSO->sounds[next];
-      pSO->iCurrent = next;
-    }
+    if (pSO->iAlloc == 1)
+      return FALSE;
+    pSO->iCurrent = (pSO->iCurrent + 1) % pSO->iAlloc;
+    pSound = pSO->sounds[pSO->iCurrent];
   }
 
   ma_sound_set_looping(pSound, (dwPlayFlags & DSBPLAY_LOOPING) ? MA_TRUE : MA_FALSE);

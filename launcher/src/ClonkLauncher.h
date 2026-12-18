@@ -7,7 +7,6 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QProcess>
-#include <QSoundEffect>
 #include <QStandardItemModel>
 #include <QStandardItem>
 #include <QTimer>
@@ -16,6 +15,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <MidiPlayer.h>
 #include "ConfigManager.h"
 #include "Win3DWidgets.h"
 #include "LauncherRes.h"
@@ -31,7 +31,7 @@ public:
 
     // the single main window (ExplorerDlg of the original)
     static ClonkLauncher *instance();
-    // program next to the launcher (clonk, clonk_midi; .exe on Windows)
+    // program next to the launcher (clonk, masterserver; .exe on Windows)
     static QString executablePath(const QString &name);
 
     // directory with the game data (clonk.ini, *.c4f, *.c4d, ...)
@@ -61,7 +61,9 @@ public:
     void applyRegistration();
     void retranslate();
 
+    // frontend music (Frontend.mid of Music.c4g) if Sound\FEMusic is on
     void start_music();
+    // stops the music and frees the synthesizer (while a game runs or the music is off)
     void stop_music();
 
     // tree (ExplorerTree.cpp)
@@ -102,7 +104,6 @@ private slots:
     void showRegistration();  // Options > Registration... (ExplorerDlg::On4006Clicked)
     void launchGame();
     void onGameFinished(int exitCode, QProcess::ExitStatus exitStatus);
-    void updateMusic();
 
 private:
     void init_ui();
@@ -144,12 +145,11 @@ private:
     void packItem(bool pack, bool recursive);
     void evaluatePlayers();
     QString playerRankName(int rank);
-    void extract_frontend_music();
+    void load_frontend_music();
     QIcon get_atlas_icon(int index);
 
     QString base_path;
     QString planet_data_path;
-    QString res_music_path;
     QString config_path;
 
     std::string language = "US";
@@ -165,12 +165,9 @@ private:
     QPixmap check_locked_on_pix;
     QPixmap check_locked_off_pix;
 
-    QSoundEffect *sound_start = nullptr;
-    QSoundEffect *sound_click = nullptr;
-
-    QProcess *midi_process = nullptr;
-    QString current_music_path;
-    QTimer *music_timer = nullptr;
+    MidiPlayer music;
+    bool music_on = false;
+    std::vector<uint8_t> frontend_song;
 
     QWidget *central_widget = nullptr;
     ClonkTexturedWidget *ui_container = nullptr;

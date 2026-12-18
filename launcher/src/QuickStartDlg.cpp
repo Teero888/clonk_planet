@@ -15,7 +15,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QRegularExpression>
-#include <QSoundEffect>
+#include "SoundPlayer.h"
 #include <QRawFont>
 #include <QUrl>
 #include <map>
@@ -47,17 +47,7 @@ void playWave(int id) {
     ClonkLauncher *l = ClonkLauncher::instance();
     if (!l || l->get_cfg("Sound\\FESamples", "1") == "0")
         return;
-    static std::map<int, QSoundEffect *> effects;
-    QSoundEffect *&fx = effects[id];
-    if (!fx) {
-        const QString path = LauncherRes::resPath("wave", id);
-        if (!QFile::exists(path))
-            return;
-        fx = new QSoundEffect(qApp);
-        fx->setSource(QUrl::fromLocalFile(path));
-    }
-    fx->stop();
-    fx->play();
+    SoundPlayer::play(LauncherRes::resPath("wave", id));
 }
 
 // two pixel edges as DrawEdge draws them: outer top-left, outer bottom-right, inner top-left,

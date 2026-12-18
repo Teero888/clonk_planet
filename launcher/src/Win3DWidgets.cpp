@@ -5,9 +5,7 @@
 #include <QFile>
 
 // Static initialization
-QSoundEffect *Win3DButton::click_sound = nullptr;
 QString Win3DButton::font_family = "Comic Sans MS";
-QSoundEffect *ClonkButton::click_sound = nullptr;
 QString ClonkButton::font_family = "Comic Sans MS";
 
 // Win3DFrame

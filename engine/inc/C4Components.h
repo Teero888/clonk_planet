@@ -52,6 +52,10 @@
 
 #define C4CFN_Splash "Splash.c4v"
 
+// Windows' General MIDI instruments for the music (MidiPlayer): the player copies the file from a
+// Windows installation, the Windows version plays them with the system's synthesizer
+#define C4CFN_MidiInstruments "gm.dls"
+
 #define C4CFN_TempMusic "~Music.tmp"
 #define C4CFN_TempMusic2 "~Music2.tmp"
 #define C4CFN_TempSky "~Sky.tmp"

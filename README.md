@@ -15,20 +15,24 @@ Ready to play builds for Linux and Windows are on the [releases page](../../rele
 and run `clonk_launcher` (`clonk_launcher.exe`). The game folder is written to (players, savegames), so
 extract it somewhere writable. The Linux build needs glibc 2.35 or newer.
 
+Music on Linux needs Windows' General MIDI instruments, which are Microsoft's and not included: copy
+`C:\Windows\System32\drivers\gm.dls` from a Windows installation (any version since XP) into the game
+folder. Wine users can get it with `winetricks gmdls`. Without it the game runs without music.
+
 ## Building on Linux
 
-You need a C++17 compiler, CMake, OpenGL, GLFW3, GLEW, Freetype2, and Qt6 (Widgets and Multimedia modules).
+You need a C++17 compiler, CMake, OpenGL, GLFW3, GLEW, Freetype2, and Qt6 (Widgets and Network modules).
 
 On Ubuntu/Debian:
 
 ```sh
-apt-get install cmake build-essential libgl1-mesa-dev libglew-dev libglfw3-dev libfreetype-dev qt6-base-dev qt6-multimedia-dev
+apt-get install cmake build-essential libgl1-mesa-dev libglew-dev libglfw3-dev libfreetype-dev qt6-base-dev
 ```
 
 On Arch Linux:
 
 ```sh
-pacman -S --needed base-devel cmake glew glfw-x11 freetype2 qt6-base qt6-multimedia
+pacman -S --needed base-devel cmake glew glfw-x11 freetype2 qt6-base
 ```
 
 Build:
@@ -44,7 +48,7 @@ To run the tests: `ctest --test-dir build`
 Windows builds use the MinGW-w64 toolchain of [MSYS2](https://www.msys2.org/) (MSVC is not supported: the engine relies on the POSIX functions of MinGW). In the MSYS2 UCRT64 shell:
 
 ```sh
-pacman -S --needed zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,glfw,glew,freetype,zlib,qt6-base,qt6-multimedia-wmf,qt6-multimedia}
+pacman -S --needed zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,glfw,glew,freetype,zlib,qt6-base}
 cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```

@@ -2,11 +2,11 @@
 #include <QApplication>
 #include "ClonkLauncher.h"
 #include "SplashWindow.h"
+#include "SplashVideo.h"
 #include "QuickStartDlg.h"
 #include "LauncherRes.h"
 #include <QDir>
 #include <QUrl>
-#include <QLoggingCategory>
 #include <QTimer>
 #include <QFont>
 #include <QFontDatabase>
@@ -50,23 +50,11 @@ int main(int argc, char *argv[]) {
     app_font.setPixelSize(11);
     QApplication::setFont(app_font);
 
-    QLoggingCategory::setFilterRules("qt.multimedia.*=false\nqt.multimedia.audio*=false");
-
     ClonkLauncher *launcher = new ClonkLauncher();
 
     // Splash window: frames of Splash.c4v
-    QString splash_dir = QDir(app_dir).filePath("data/splash");
-
-    std::vector<QString> splash_frames;
-    for (int i = 1; i <= 51; ++i) {
-        QString frame_path = QDir(splash_dir).filePath(QString("splash_%1.png").arg(i, 3, 10, QChar('0')));
-        splash_frames.push_back(frame_path);
-    }
-
-    QSoundEffect *sound_start = new QSoundEffect();
-    sound_start->setSource(QUrl::fromLocalFile(LauncherRes::resPath("wave", 7008)));
-
-    SplashWindow *splash = new SplashWindow(splash_frames, sound_start);
+    std::vector<QImage> splash_frames = loadSplashVideo(QDir(app_dir).filePath("Splash.c4v"));
+    SplashWindow *splash = new SplashWindow(splash_frames, LauncherRes::resPath("wave", 7008));
     QObject::connect(splash, &SplashWindow::finished, launcher, [launcher]() {
         launcher->show();
         launcher->start_music();

@@ -5,10 +5,10 @@
 #include "ClonkLauncher.h"
 #include "LauncherRes.h"
 #include "NetworkBrowser.h"
+#include "SoundPlayer.h"
 
 #include <QCoreApplication>
 #include <QMenu>
-#include <QSoundEffect>
 
 void ClonkLauncher::initNetwork() {
     net = new NetworkBrowser(this);
@@ -43,8 +43,8 @@ void ClonkLauncher::onNetworkSymbolClicked(Qt::MouseButton button) {
 
 // 0x415a00
 void ClonkLauncher::toggleNetwork() {
-    if (get_cfg("Sound\\FESamples", "1") == "1" && sound_click)
-        sound_click->play(); // wave 7002
+    if (get_cfg("Sound\\FESamples", "1") == "1")
+        SoundPlayer::play(LauncherRes::resPath("wave", 7002));
     net->toggle();
     set_cfg("Network\\Active", net->isActive() ? "1" : "0");
     saveConfig();

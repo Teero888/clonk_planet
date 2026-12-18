@@ -27,7 +27,6 @@
 #include <QTextFragment>
 #include <QTextCursor>
 #include <QTextCharFormat>
-#include <fstream>
 #include <iostream>
 
 // Tree view cell delegate for check boxes
@@ -208,7 +207,6 @@ ClonkLauncher::ClonkLauncher() {
     launcher_instance = this;
     base_path = QDir(QCoreApplication::applicationDirPath()).filePath(".");
     planet_data_path = base_path; // QDir(base_path).filePath("planet_data");
-    res_music_path = QDir(QCoreApplication::applicationDirPath()).filePath("res_music");
     // the user's clonk.ini, created from the defaults next to the executable (shared with the engine)
     config_path = QString::fromStdString(
         CStdIniRegistry::PrepareUserConfig(QDir(planet_data_path).filePath("clonk.ini").toStdString()));
@@ -268,22 +266,12 @@ ClonkLauncher::ClonkLauncher() {
     }
     LauncherRes::setSoundsEnabled(get_cfg("Sound\\FESamples", "1") == "1");
 
-    // Audio SFX
-    sound_start = new QSoundEffect(this);
-    sound_start->setSource(QUrl::fromLocalFile(LauncherRes::resPath("wave", 7008)));
-    sound_click = new QSoundEffect(this);
-    sound_click->setSource(QUrl::fromLocalFile(LauncherRes::resPath("wave", 7002)));
-
-    ClonkButton::click_sound = sound_click;
     ClonkButton::font_family = comic_font_family;
-    Win3DButton::click_sound = sound_click;
     Win3DButton::font_family = comic_font_family;
 
-    // Music setup
-    midi_process = new QProcess(this);
-    music_timer = new QTimer(this);
-    connect(music_timer, &QTimer::timeout, this, &ClonkLauncher::updateMusic);
-    extract_frontend_music();
+    // Music: the launcher is never deleted, close the audio device before the process ends
+    load_frontend_music();
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &ClonkLauncher::stop_music);
 
     init_ui();
     refresh_resources();
@@ -318,71 +306,35 @@ void ClonkLauncher::saveConfig() {
     config.save();
 }
 
-void ClonkLauncher::extract_frontend_music() {
+void ClonkLauncher::load_frontend_music() {
     QString music_grp_path = QDir(planet_data_path).filePath("Music.c4g");
     if (!QFile::exists(music_grp_path)) return;
 
-    QDir().mkdir(res_music_path);
-
+    // Frontend.mid, or the one of older versions
     C4Group grp(music_grp_path.toStdString());
+    std::string song, old_song;
     for (const auto &e : grp.getEntries()) {
         std::string name_lower = e.name;
         std::transform(name_lower.begin(), name_lower.end(), name_lower.begin(), ::tolower);
-        if (name_lower == "frontend.mid" || name_lower == "frontend old.mid") {
-            QString target = QDir(res_music_path).filePath(QString::fromStdString(e.name));
-            if (!QFile::exists(target)) {
-                auto data = grp.getFile(e.name);
-                if (!data.empty()) {
-                    std::ofstream f(target.toStdString(), std::ios::binary);
-                    if (f.is_open()) {
-                        f.write(reinterpret_cast<const char*>(data.data()), data.size());
-                        f.close();
-                    }
-                }
-            }
-        }
+        if (name_lower == "frontend.mid") song = e.name;
+        else if (name_lower == "frontend old.mid") old_song = e.name;
     }
-
-    QString p1 = QDir(res_music_path).filePath("Frontend.mid");
-    QString p2 = QDir(res_music_path).filePath("Frontend Old.mid");
-    if (QFile::exists(p1)) current_music_path = p1;
-    else if (QFile::exists(p2)) current_music_path = p2;
+    if (song.empty()) song = old_song;
+    if (!song.empty())
+        frontend_song = grp.getFile(song);
 }
 
 void ClonkLauncher::start_music() {
-    if (!current_music_path.isEmpty() && QFile::exists(current_music_path)) {
-        if (get_cfg("Sound\\FEMusic", "1") == "1") {
-            QString sf_path = QDir(planet_data_path).filePath("FluidR3Mono_GM.sf3");
-            QString midi_player_bin = executablePath("clonk_midi");
-
-            if (QFile::exists(sf_path) && QFile::exists(midi_player_bin)) {
-                stop_music();
-                QStringList args;
-                args << current_music_path << sf_path;
-                midi_process->start(midi_player_bin, args);
-            }
-        }
-    }
-    music_timer->start(1000);
+    if (music_on || frontend_song.empty() || get_cfg("Sound\\FEMusic", "1") != "1")
+        return;
+    // Windows' General MIDI instruments, copied next to the game (Windows: the system's synthesizer)
+    music.Open(QDir(planet_data_path).filePath("gm.dls").toStdString());
+    music_on = music.Play(frontend_song.data(), frontend_song.size(), true);
 }
 
 void ClonkLauncher::stop_music() {
-    if (midi_process->state() != QProcess::NotRunning) {
-        midi_process->terminate();
-        if (!midi_process->waitForFinished(1000)) {
-            midi_process->kill();
-        }
-    }
-}
-
-void ClonkLauncher::updateMusic() {
-    if (get_cfg("Sound\\FEMusic", "1") == "1") {
-        if (midi_process->state() == QProcess::NotRunning) {
-            start_music();
-        }
-    } else {
-        stop_music();
-    }
+    music.Close();
+    music_on = false;
 }
 
 void ClonkLauncher::init_ui() {
@@ -667,6 +619,10 @@ void ClonkLauncher::showOptions(int page) {
         retranslate();
         applyRegistration();
         LauncherRes::setSoundsEnabled(get_cfg("Sound\\FESamples", "1") == "1");
+        if (get_cfg("Sound\\FEMusic", "1") == "1")
+            start_music();
+        else
+            stop_music();
         if (net)
             net->init();
         // developer mode / language may have changed

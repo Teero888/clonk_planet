@@ -36,7 +36,6 @@ jobs:
           host: linux
           target: desktop
           arch: linux_gcc_64
-          modules: qtmultimedia
           cache: true
 
       - name: Build
@@ -49,7 +48,7 @@ jobs:
 
       - name: Package
         run: |
-          cmake --install build --prefix dist/ClonkPlanet
+          cmake --install build --prefix dist/ClonkPlanet --strip
           name="ClonkPlanet-${GITHUB_REF_NAME//\//-}-linux-x86_64"
           tar -C dist -cJf "$name.tar.xz" ClonkPlanet
           echo "PACKAGE=$name.tar.xz" >> "$GITHUB_ENV"
@@ -69,8 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # MinGW-w64 (UCRT) toolchain and libraries; the Windows Media Foundation backend of
-      # Qt Multimedia instead of FFmpeg
+      # MinGW-w64 (UCRT) toolchain and libraries
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -85,8 +83,6 @@ jobs:
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-qt6-base
-            mingw-w64-ucrt-x86_64-qt6-multimedia-wmf
-            mingw-w64-ucrt-x86_64-qt6-multimedia
 
       - name: Build
         run: |
@@ -98,7 +94,7 @@ jobs:
 
       - name: Package
         run: |
-          cmake --install build --prefix dist/ClonkPlanet
+          cmake --install build --prefix dist/ClonkPlanet --strip
           name="ClonkPlanet-${GITHUB_REF_NAME//\//-}-windows-x86_64"
           (cd dist && zip -qr9 "../$name.zip" ClonkPlanet)
           echo "PACKAGE=$name.zip" >> "$GITHUB_ENV"

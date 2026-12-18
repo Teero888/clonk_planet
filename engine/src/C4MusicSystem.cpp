@@ -3,13 +3,14 @@
 /* Handles Music.c4g and randomly plays songs */
 
 #include <C4Include.h>
-#include <Midi.h>
 
 C4MusicSystem::C4MusicSystem() { Default(); }
 
 C4MusicSystem::~C4MusicSystem() {}
 
 BOOL C4MusicSystem::Init() {
+  // The instruments (Windows: the system's synthesizer has them)
+  Player.Open(Config.AtExePath(C4CFN_MidiInstruments));
   // Local music file
   if (Game.ScenarioFile.FindEntry(C4CFN_Music)) {
     if (!MusicFile.OpenAsChild(&Game.ScenarioFile, C4CFN_Music))
@@ -39,17 +40,21 @@ void C4MusicSystem::Default() {
 }
 
 void C4MusicSystem::Clear() {
-  StopMidi();
+  // The instruments stay loaded for the next round
+  Player.Stop();
   MusicFile.Close();
   pMusicFile = NULL;
-  EraseFile(Config.AtTempPath(C4CFN_TempMusic2));
 }
 
 void C4MusicSystem::Execute() {
-  if (!Tick35)
+  if (!Tick35) {
+    // Song played to its end (MM_MCINOTIFY of the original): the next one is chosen at random
+    if (fPlaying && Player.Finished())
+      NotifySuccess();
     if (Config.Sound.RXMusic)
       if (!fPlaying)
         Play();
+  }
 }
 
 BOOL C4MusicSystem::Play(const char *szSongname) {
@@ -59,6 +64,10 @@ BOOL C4MusicSystem::Play(const char *szSongname) {
   if (!pMusicFile)
     if (!Init())
       return FALSE;
+
+  // No instruments (no gm.dls) or no audio device: no song to load
+  if (!Player.Ready())
+    return FALSE;
 
   // Specific song
   if (szSongname && szSongname[0]) {
@@ -77,22 +86,23 @@ BOOL C4MusicSystem::Play(const char *szSongname) {
         return FALSE;
   }
 
-  // Extract to temp file
-  if (!pMusicFile->ExtractEntry(songname, Config.AtTempPath(C4CFN_TempMusic2)))
+  // Load song
+  BYTE *song;
+  int size;
+  if (!pMusicFile->LoadEntry(songname, &song, &size))
     return FALSE;
 
   // Play song
-  if (PlayMidi(Config.AtTempPath(C4CFN_TempMusic2), Application.hWindow)) {
+  BOOL fSuccess = Player.Play(song, size, false);
+  delete[] song;
+  if (fSuccess)
     fPlaying = TRUE;
-    return TRUE;
-  }
-
-  return FALSE;
+  return fSuccess;
 }
 
 void C4MusicSystem::NotifySuccess() { fPlaying = FALSE; }
 
 BOOL C4MusicSystem::Stop() {
-  StopMidi();
+  Player.Stop();
   return TRUE;
 }

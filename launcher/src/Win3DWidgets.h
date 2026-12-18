@@ -10,7 +10,6 @@
 #include <QVBoxLayout>
 #include <QPainter>
 #include <QPixmap>
-#include <QSoundEffect>
 #include <QIcon>
 #include <vector>
 #include <string>
@@ -31,7 +30,6 @@ class Win3DButton : public QPushButton {
 public:
     explicit Win3DButton(QWidget *parent = nullptr, const std::vector<std::string> &raised = {}, const std::vector<std::string> &sunken = {}, const std::string &bg = "#ece9d8", const std::string &arrow = "");
     Win3DButton(const QString &text, QWidget *parent = nullptr);
-    static QSoundEffect *click_sound;
     static QString font_family;
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -146,7 +144,6 @@ class ClonkButton : public QPushButton {
     Q_OBJECT
 public:
     explicit ClonkButton(const QString &text, QWidget *parent = nullptr, const QString &bg_path = "", const QPoint &bg_offset = QPoint(0, 0), const QSize &size = QSize(86, 20));
-    static QSoundEffect *click_sound;
     static QString font_family;
 protected:
     void paintEvent(QPaintEvent *event) override;

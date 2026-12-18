@@ -7,7 +7,7 @@
 #include <QSize>
 #include <iostream>
 #include <map>
-#include <QSoundEffect>
+#include "SoundPlayer.h"
 #include <QUrl>
 
 namespace LauncherRes {
@@ -114,14 +114,7 @@ void setSoundsEnabled(bool enabled) {
 void playSound(int wave_id) {
     if (!sounds_enabled)
         return;
-    static std::map<int, QSoundEffect *> effects;
-    QSoundEffect *&fx = effects[wave_id];
-    if (!fx) {
-        fx = new QSoundEffect();
-        fx->setSource(QUrl::fromLocalFile(resPath("wave", wave_id)));
-    }
-    fx->stop();
-    fx->play();
+    SoundPlayer::play(resPath("wave", wave_id));
 }
 
 void setFonts(const QString &fe, int fe_pt, const QString &sys) {

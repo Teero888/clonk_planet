@@ -1,5 +1,18 @@
 /* TinySoundFont - v0.9 - SoundFont2 synthesizer - https://github.com/schellingb/TinySoundFont
                                      no warranty implied; use at your own risk
+
+   Modified for Clonk Planet (MidiPlayer.cpp plays the game's music with Windows' gm.dls):
+   - tsf_load_dls_filename / tsf_load_dls_memory: DLS level 1 and 2 instrument collections, read like
+     FluidSynth 2.6 does (articulations become SF2 generators and modulators)
+   - samples are kept as 16-bit (half the memory of float, SoundFont and DLS samples are 16-bit)
+   - tsf_decode_ogg leaves the buffer to the caller when it fails (it freed it, but not always)
+   - SoundFont modulators, following FluidSynth 2.x (the SF2 default modulators included):
+     they are evaluated when a note starts, each voice keeps its own copy of the region
+   - velocity, attenuation, MIDI volume/expression, the filter Q and the volume envelope's
+     decay and release (96 dB in their time, not 80) follow FluidSynth
+     (the EMU factor of 0.4 on attenuation generators, 40*log10 curves, the -3 dB Q offset)
+   - the reverb send of each voice (generator and modulators) goes to tsf.reverbInput if it is set:
+     the caller runs a reverb on it
    Do this:
       #define TSF_IMPLEMENTATION
    before you include this file in *one* C or C++ file to create the implementation.
@@ -72,6 +85,12 @@ TSFDEF tsf* tsf_load_filename(const char* filename);
 
 // Load a SoundFont from a block of memory
 TSFDEF tsf* tsf_load_memory(const void* buffer, int size);
+
+// Load a DLS instrument collection (Downloadable Sounds level 1 or 2, like Windows' gm.dls)
+#ifndef TSF_NO_STDIO
+TSFDEF tsf* tsf_load_dls_filename(const char* filename);
+#endif
+TSFDEF tsf* tsf_load_dls_memory(const void* buffer, int size);
 
 // Stream structure for the generic loading
 struct tsf_stream
@@ -330,7 +349,7 @@ typedef char tsf_char20[20];
 struct tsf
 {
 	struct tsf_preset* presets;
-	float* fontSamples;
+	short* fontSamples;
 	struct tsf_voice* voices;
 	struct tsf_channels* channels;
 
@@ -343,6 +362,12 @@ struct tsf
 	float outSampleRate;
 	float globalGainDB;
 	int* refCount;
+
+	struct tsf_modulator* mods;
+	int modNum;
+
+	// Optional mono buffer for tsf_render_float: the voices add their reverb send to it
+	float* reverbInput;
 };
 
 #ifndef TSF_NO_STDIO
@@ -422,6 +447,7 @@ struct tsf_envelope { float delay, attack, hold, decay, sustain, release, keynum
 struct tsf_voice_envelope { unsigned char segment, segmentIsExponential : 1, isAmpEnv : 1; short midiVelocity; float level, slope; int samplesUntilNextSegment; struct tsf_envelope parameters; };
 struct tsf_voice_lowpass { double QInv, a0, a1, b1, b2, z1, z2; TSF_BOOL active; };
 struct tsf_voice_lfo { int samplesUntil; float level, delta; };
+struct tsf_modulator { tsf_u16 src, dest, amtSrc, trans; float amount; };
 
 struct tsf_region
 {
@@ -438,6 +464,8 @@ struct tsf_region
 	int freqModLFO, modLfoToPitch;
 	float delayVibLFO;
 	int freqVibLFO, vibLfoToPitch;
+	float reverbSend; // 0.1% (a voice's copy: 0 to 1)
+	int modIndex, modNum; // in tsf.mods
 };
 
 struct tsf_preset
@@ -451,7 +479,7 @@ struct tsf_preset
 struct tsf_voice
 {
 	int playingPreset, playingKey, playingChannel, heldSustain;
-	struct tsf_region* region;
+	struct tsf_region region; // a copy, with the modulators applied
 	double pitchInputTimecents, pitchOutputFactor;
 	double sourceSamplePosition;
 	float  noteGainDB, panFactorLeft, panFactorRight;
@@ -465,6 +493,7 @@ struct tsf_channel
 {
 	unsigned short presetIndex, bank, pitchWheel, midiPan, midiVolume, midiExpression, midiRPN, midiData : 14, sustain : 1;
 	float panOffset, gainDB, pitchRange, tuning;
+	unsigned char cc[128]; // controller values, for modulators
 };
 
 struct tsf_channels
@@ -542,9 +571,10 @@ static void tsf_region_operator(struct tsf_region* region, tsf_u16 genOper, unio
 		GEN_FLOAT_LIMIT12K8K = 0x70, //min -12000, max 8000
 		GEN_FLOAT_LIMIT1200  = 0x80, //min -1200, max 1200
 		GEN_FLOAT_LIMITPAN   = 0x90, //* .001f, min -.5f, max .5f,
-		GEN_FLOAT_LIMITATTN  = 0xA0, //* .1f, min 0, max 144.0
+		GEN_FLOAT_LIMITATTN  = 0xA0, //* .04f (cB to dB with the EMU factor of 0.4), clamped when the note starts
 		GEN_FLOAT_MAX1000    = 0xB0, //min 0, max 1000
 		GEN_FLOAT_MAX1440    = 0xC0, //min 0, max 1440
+		GEN_FLOAT_LIMITSEND  = 0xD0, //min -1000, max 1000 (0.1%), clamped when the note starts
 
 		_GEN_MAX = 59
 	};
@@ -568,7 +598,7 @@ static void tsf_region_operator(struct tsf_region* region, tsf_u16 genOper, unio
 		{ GEN_INT   | GEN_INT_LIMIT960     , _TSFREGIONOFFSET(         int, modLfoToVolume       ) }, //13 ModLfoToVolume
 		{ 0                                , (0                                                  ) }, //   Unused
 		{ 0                                , (0                                                  ) }, //15 ChorusEffectsSend (unsupported)
-		{ 0                                , (0                                                  ) }, //16 ReverbEffectsSend (unsupported)
+		{ GEN_FLOAT | GEN_FLOAT_LIMITSEND  , _TSFREGIONOFFSET(       float, reverbSend           ) }, //16 ReverbEffectsSend
 		{ GEN_FLOAT | GEN_FLOAT_LIMITPAN   , _TSFREGIONOFFSET(       float, pan                  ) }, //17 Pan
 		{ 0                                , (0                                                  ) }, //   Unused
 		{ 0                                , (0                                                  ) }, //   Unused
@@ -649,9 +679,10 @@ static void tsf_region_operator(struct tsf_region* region, tsf_u16 genOper, unio
 						case GEN_FLOAT_LIMIT12K8K: vfactor =   1.0f; vmin = -12000.0f; vmax = 8000.0f; break;
 						case GEN_FLOAT_LIMIT1200:  vfactor =   1.0f; vmin =  -1200.0f; vmax = 1200.0f; break;
 						case GEN_FLOAT_LIMITPAN:   vfactor = 0.001f; vmin =     -0.5f; vmax =    0.5f; break;
-						case GEN_FLOAT_LIMITATTN:  vfactor =  0.01f; vmin =      0.0f; vmax =   14.4f; break;
+						case GEN_FLOAT_LIMITATTN:  vfactor =  0.04f; vmin =  -1000.0f; vmax = 1000.0f; break;
 						case GEN_FLOAT_MAX1000:    vfactor =   1.0f; vmin =      0.0f; vmax = 1000.0f; break;
 						case GEN_FLOAT_MAX1440:    vfactor =   1.0f; vmin =      0.0f; vmax = 1440.0f; break;
+						case GEN_FLOAT_LIMITSEND:  vfactor =   1.0f; vmin =  -1000.0f; vmax = 1000.0f; break;
 						default: continue;
 					}
 					*val *= vfactor;
@@ -705,6 +736,103 @@ static void tsf_region_envtosecs(struct tsf_envelope* p, TSF_BOOL sustainIsGain)
 	else p->sustain = 1.0f - (p->sustain / 1000.0f);
 }
 
+// Modulator sources (SF2 8.2.1): the index and CC flag in the low 8 bits, then direction, polarity and type
+#define TSF_MOD_IDENTICAL(a, b) ((a).src == (b).src && (a).amtSrc == (b).amtSrc && (a).dest == (b).dest)
+
+static TSF_BOOL tsf_mod_source_valid(tsf_u16 src)
+{
+	int index = src & 0x7F;
+	if (src & 0x80) return !(index == 0 || index == 32 || index == 6 || index == 38 || (index >= 98 && index <= 101) || index >= 120);
+	return (index == 0 || index == 2 || index == 3 || index == 10 || index == 13 || index == 14 || index == 16);
+}
+
+// Reads the modulators of a zone like FluidSynth: modulators with invalid sources are dropped, of identical
+// ones the last counts, and those of the global zone count where the zone has no identical one.
+static int tsf_zone_mods(struct tsf_modulator* out, const struct tsf_hydra_pmod* mods, int num, const struct tsf_hydra_pmod* globalMods, int globalNum)
+{
+	int n = 0, localNum = 0, pass, i, j;
+	for (pass = 0; pass != 2; pass++)
+	{
+		const struct tsf_hydra_pmod *list = (pass ? globalMods : mods);
+		int listNum = (pass ? globalNum : num);
+		if (pass) localNum = n;
+		for (i = 0; i != listNum; i++)
+		{
+			struct tsf_modulator m;
+			m.src = list[i].modSrcOper, m.dest = list[i].modDestOper, m.amtSrc = list[i].modAmtSrcOper, m.trans = list[i].modTransOper;
+			m.amount = list[i].modAmount;
+			if (m.dest & 0x8000) continue; // linked modulators are not supported (FluidSynth neither)
+			if (m.dest > 60) continue;
+			// src1 "none" makes a constant modulator, then the amount source isn't checked
+			if (!tsf_mod_source_valid(m.src & 0x3FF) || ((m.src & 0xFF) && !tsf_mod_source_valid(m.amtSrc & 0x3FF))) continue;
+			if ((m.src >> 10) > 3 || (m.amtSrc >> 10) > 3) m.amount = 0; // unknown curve type
+			if (m.trans != 0 && m.trans != 2) m.amount = 0, m.trans = 0;
+			for (j = 0; j != localNum; j++) // the zone's own modulator wins over an identical global one
+				if (TSF_MOD_IDENTICAL(out[j], m)) break;
+			if (j != localNum) continue;
+			for (j = localNum; j != n; j++) // of identical ones in a zone the last counts
+				if (TSF_MOD_IDENTICAL(out[j], m)) break;
+			if (j != n) out[j] = m;
+			else if (n < 64) out[n++] = m;
+		}
+	}
+	return n;
+}
+
+// SF2 default modulators that tsf handles itself or that can't do anything here are left out:
+// velocity to filter cutoff (FluidSynth ignores it), MIDI volume, expression and pan (tsf_channel),
+// chorus send (no chorus), pitch wheel (tsf_channel), channel pressure (not sent).
+static const struct tsf_modulator tsf_sf2_default_mods[] =
+{
+	{ 0x0502,  48, 0, 0, 960.0f }, // velocity (negative concave) to attenuation
+	{ 0x0081,   6, 0, 0,  50.0f }, // modulation wheel to vibrato LFO pitch depth
+	{ 0x00DB,  16, 0, 0, 200.0f }, // reverb depth (CC 91) to reverb send
+};
+
+// The modulators of a region: the default ones, those of the instrument replace them, those of the preset add.
+static int tsf_region_mods(tsf* res, struct tsf_region* region, const struct tsf_modulator* defaults, int defaultNum, const struct tsf_modulator* imods, int imodNum, const struct tsf_modulator* pmods, int pmodNum)
+{
+	struct tsf_modulator mods[4 + 64 + 64];
+	int num = 0, i, j, limit;
+	for (i = 0; i != defaultNum && i != 4; i++) mods[num++] = defaults[i];
+	for (limit = num, i = 0; i != imodNum; i++)
+	{
+		for (j = 0; j != limit; j++)
+			if (TSF_MOD_IDENTICAL(mods[j], imods[i])) break;
+		if (j != limit) mods[j].amount = imods[i].amount;
+		else if (num < 64) mods[num++] = imods[i];
+	}
+	for (limit = num, i = 0; i != pmodNum; i++)
+	{
+		if (!pmods[i].amount) continue;
+		for (j = 0; j != limit; j++)
+			if (TSF_MOD_IDENTICAL(mods[j], pmods[i])) break;
+		if (j != limit) mods[j].amount += pmods[i].amount;
+		else if (num < 64) mods[num++] = pmods[i];
+	}
+
+	region->modIndex = res->modNum;
+	region->modNum = 0;
+	for (i = 0; i != num; i++)
+	{
+		const struct tsf_modulator* m = &mods[i];
+		if (!m->amount) continue;
+		if (m->dest == 15) continue; // chorus send
+		if (m->dest == 8 && m->src == 0x0102 && m->amtSrc == 0x0C02) continue; // FluidSynth: no velocity to filter cutoff
+		if (m->amtSrc == 0 && ((m->src == 0x0587 && m->dest == 48) || (m->src == 0x058B && m->dest == 48) || (m->src == 0x028A && m->dest == 17))) continue; // tsf_channel
+		if (m->src == 0x020E && m->amtSrc == 0x0010 && m->dest == 52) continue; // pitch wheel: tsf_channel
+		if (res->modNum % 256 == 0)
+		{
+			struct tsf_modulator* grown = (struct tsf_modulator*)TSF_REALLOC(res->mods, (res->modNum + 256) * sizeof(struct tsf_modulator));
+			if (!grown) return 0;
+			res->mods = grown;
+		}
+		res->mods[res->modNum++] = *m;
+		region->modNum++;
+	}
+	return 1;
+}
+
 static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int fontSampleCount)
 {
 	enum { GenInstrument = 41, GenKeyRange = 43, GenVelRange = 44, GenSampleID = 53 };
@@ -721,6 +849,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 		struct tsf_preset* preset;
 		struct tsf_hydra_pbag *ppbag, *ppbagEnd;
 		struct tsf_region globalRegion;
+		const struct tsf_hydra_pmod *globalPmods = TSF_NULL; int globalPmodNum = 0;
 		for (otherphdr = hydra->phdrs; otherphdr != pphdrMax; otherphdr++)
 		{
 			if (otherphdr == pphdr || otherphdr->bank > pphdr->bank) continue;
@@ -777,6 +906,10 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 			struct tsf_hydra_pgen *ppgen, *ppgenEnd; struct tsf_hydra_inst *pinst; struct tsf_hydra_ibag *pibag, *pibagEnd; struct tsf_hydra_igen *pigen, *pigenEnd;
 			struct tsf_region presetRegion = globalRegion;
 			int hadGenInstrument = 0;
+			struct tsf_modulator pmods[64];
+			const struct tsf_hydra_pmod *zonePmods = hydra->pmods + ppbag->modNdx;
+			int zonePmodNum = (ppbag[1].modNdx <= hydra->pmodNum && ppbag->modNdx < ppbag[1].modNdx ? ppbag[1].modNdx - ppbag->modNdx : 0);
+			int pmodNum = tsf_zone_mods(pmods, zonePmods, zonePmodNum, globalPmods, globalPmodNum);
 
 			// Generators.
 			for (ppgen = hydra->pgens + ppbag->genNdx, ppgenEnd = hydra->pgens + ppbag[1].genNdx; ppgen != ppgenEnd; ppgen++)
@@ -788,6 +921,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 					tsf_u16 whichInst = ppgen->genAmount.wordAmount;
 					if (whichInst >= hydra->instNum) continue;
 
+					const struct tsf_hydra_imod *globalImods = TSF_NULL; int globalImodNum = 0;
 					tsf_region_clear(&instRegion, TSF_FALSE);
 					pinst = &hydra->insts[whichInst];
 					for (pibag = hydra->ibags + pinst->instBagNdx, pibagEnd = hydra->ibags + pinst[1].instBagNdx; pibag != pibagEnd; pibag++)
@@ -795,6 +929,10 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 						// Generators.
 						struct tsf_region zoneRegion = instRegion;
 						int hadSampleID = 0;
+						struct tsf_modulator imods[64];
+						const struct tsf_hydra_imod *zoneImods = hydra->imods + pibag->instModNdx;
+						int zoneImodNum = (pibag[1].instModNdx <= hydra->imodNum && pibag->instModNdx < pibag[1].instModNdx ? pibag[1].instModNdx - pibag->instModNdx : 0);
+						int imodNum = tsf_zone_mods(imods, (const struct tsf_hydra_pmod*)zoneImods, zoneImodNum, (const struct tsf_hydra_pmod*)globalImods, globalImodNum);
 						for (pigen = hydra->igens + pibag->instGenNdx, pigenEnd = hydra->igens + pibag[1].instGenNdx; pigen != pigenEnd; pigen++)
 						{
 							if (pigen->genOper == GenSampleID)
@@ -834,6 +972,8 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 								if (zoneRegion.end && zoneRegion.end < fontSampleCount) zoneRegion.end++;
 								else zoneRegion.end = fontSampleCount;
 
+								if (!tsf_region_mods(res, &zoneRegion, tsf_sf2_default_mods, (int)(sizeof(tsf_sf2_default_mods) / sizeof(tsf_sf2_default_mods[0])), imods, imodNum, pmods, pmodNum)) return 0;
+
 								preset->regions[region_index] = zoneRegion;
 								region_index++;
 								hadSampleID = 1;
@@ -843,31 +983,31 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 
 						// Handle instrument's global zone.
 						if (pibag == hydra->ibags + pinst->instBagNdx && !hadSampleID)
+						{
 							instRegion = zoneRegion;
-
-						// Modulators (TODO)
-						//if (ibag->instModNdx < ibag[1].instModNdx) addUnsupportedOpcode("any modulator");
+							globalImods = zoneImods, globalImodNum = zoneImodNum;
+						}
 					}
 					hadGenInstrument = 1;
 				}
 				else tsf_region_operator(&presetRegion, ppgen->genOper, &ppgen->genAmount, TSF_NULL);
 			}
 
-			// Modulators (TODO)
-			//if (pbag->modNdx < pbag[1].modNdx) addUnsupportedOpcode("any modulator");
-
 			// Handle preset's global zone.
 			if (ppbag == hydra->pbags + pphdr->presetBagNdx && !hadGenInstrument)
+			{
 				globalRegion = presetRegion;
+				globalPmods = zonePmods, globalPmodNum = zonePmodNum;
+			}
 		}
 	}
 	return 1;
 }
 
 #ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
-static int tsf_decode_ogg(const tsf_u8 *pSmpl, const tsf_u8 *pSmplEnd, float** pRes, tsf_u32* pResNum, tsf_u32* pResMax, tsf_u32 resInitial)
+static int tsf_decode_ogg(const tsf_u8 *pSmpl, const tsf_u8 *pSmplEnd, short** pRes, tsf_u32* pResNum, tsf_u32* pResMax, tsf_u32 resInitial)
 {
-	float *res = *pRes, *oldres; tsf_u32 resNum = *pResNum; tsf_u32 resMax = *pResMax; stb_vorbis *v;
+	short *res = *pRes, *oldres; tsf_u32 resNum = *pResNum; tsf_u32 resMax = *pResMax; stb_vorbis *v; int i;
 
 	// Use whatever stb_vorbis API that is available (either pull or push)
 	#if !defined(STB_VORBIS_NO_PULLDATA_API) && !defined(STB_VORBIS_NO_FROMMEMORY)
@@ -897,21 +1037,25 @@ static int tsf_decode_ogg(const tsf_u8 *pSmpl, const tsf_u8 *pSmplEnd, float** p
 		{
 			do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
 			oldres = res;
-			res = (float*)TSF_REALLOC(res, resMax * sizeof(float));
-			if (!res) { TSF_FREE(oldres); stb_vorbis_close(v); return 0; }
+			res = (short*)TSF_REALLOC(res, resMax * sizeof(short));
+			if (!res) { *pRes = oldres; stb_vorbis_close(v); return 0; }
 		}
-		TSF_MEMCPY(res + resNum - n_samples, outputs[0], n_samples * sizeof(float));
+		for (i = 0; i < n_samples; i++)
+		{
+			float s = outputs[0][i] * 32767.0f;
+			res[resNum - n_samples + i] = (short)(s >= 32767.0f ? 32767 : s <= -32767.0f ? -32767 : (s < 0 ? s - 0.5f : s + 0.5f));
+		}
 	}
 	stb_vorbis_close(v);
 	*pRes = res; *pResNum = resNum; *pResMax = resMax;
 	return 1;
 }
 
-static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, unsigned int* pSmplCount, struct tsf_hydra *hydra)
+static int tsf_decode_sf3_samples(const void* rawBuffer, short** pFloatBuffer, unsigned int* pSmplCount, struct tsf_hydra *hydra)
 {
 	const tsf_u8* smplBuffer = (const tsf_u8*)rawBuffer;
 	tsf_u32 smplLength = *pSmplCount, resNum = 0, resMax = 0, resInitial = (smplLength > 0x100000 ? (smplLength & ~0xFFFFF) : 65536);
-	float *res = TSF_NULL, *oldres;
+	short *res = TSF_NULL, *oldres;
 	int i, shdrLast = hydra->shdrNum - 1, is_sf3 = 0;
 	for (i = 0; i <= shdrLast; i++)
 	{
@@ -935,7 +1079,7 @@ static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, u
 		}
 		else // raw PCM sample
 		{
-			float *out; short *in = (short*)smplBuffer + resNum, *inEnd; tsf_u32 oldResNum = resNum;
+			short *out; short *in = (short*)smplBuffer + resNum, *inEnd; tsf_u32 oldResNum = resNum;
 			if (is_sf3) // Fix up sample indices in shdr
 			{
 				tsf_u32 fix_offset = resNum - shdr->start;
@@ -955,28 +1099,28 @@ static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, u
 			{
 				do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
 				oldres = res;
-				res = (float*)TSF_REALLOC(res, resMax * sizeof(float));
+				res = (short*)TSF_REALLOC(res, resMax * sizeof(short));
 				if (!res) { TSF_FREE(oldres); return 0; }
 			}
 
-			// Convert the samples from short to float
+			// Copy the samples
 			for (out = res + oldResNum; in < inEnd;)
-				*(out++) = (float)(*(in++) / 32767.0);
+				*(out++) = *(in++);
 		}
 	}
 
 	// Trim the sample buffer down then return success (unless out of memory)
-	if (!(*pFloatBuffer = (float*)TSF_REALLOC(res, resNum * sizeof(float)))) *pFloatBuffer = res;
+	if (!(*pFloatBuffer = (short*)TSF_REALLOC(res, resNum * sizeof(short)))) *pFloatBuffer = res;
 	*pSmplCount = resNum;
 	return (res ? 1 : 0);
 }
 #endif
 
-static int tsf_load_samples(void** pRawBuffer, float** pFloatBuffer, unsigned int* pSmplCount, struct tsf_riffchunk *chunkSmpl, struct tsf_stream* stream)
+static int tsf_load_samples(void** pRawBuffer, short** pFloatBuffer, unsigned int* pSmplCount, struct tsf_riffchunk *chunkSmpl, struct tsf_stream* stream)
 {
 	#ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
 	// With OGG Vorbis support we cannot pre-allocate the memory for tsf_decode_sf3_samples
-	tsf_u32 resNum, resMax; float* oldres;
+	tsf_u32 resNum, resMax; short* oldres;
 	*pSmplCount = chunkSmpl->size;
 	*pRawBuffer = (void*)TSF_MALLOC(*pSmplCount);
 	if (!*pRawBuffer || !stream->read(stream->data, *pRawBuffer, chunkSmpl->size)) return 0;
@@ -986,18 +1130,15 @@ static int tsf_load_samples(void** pRawBuffer, float** pFloatBuffer, unsigned in
 	resNum = resMax = 0;
 	if (!tsf_decode_ogg((tsf_u8*)*pRawBuffer, (tsf_u8*)*pRawBuffer + chunkSmpl->size, pFloatBuffer, &resNum, &resMax, 65536)) return 0;
 	oldres = *pFloatBuffer;
-	if (!(*pFloatBuffer = (float*)TSF_REALLOC(*pFloatBuffer, resNum * sizeof(float)))) *pFloatBuffer = oldres;
+	if (!(*pFloatBuffer = (short*)TSF_REALLOC(*pFloatBuffer, resNum * sizeof(short)))) *pFloatBuffer = oldres;
 	*pSmplCount = resNum;
 	return (*pFloatBuffer ? 1 : 0);
 	#else
-	// Inline convert the samples from short to float
-	float *res, *out; const short *in;
+	// The samples are used as they are
 	(void)pRawBuffer;
 	*pSmplCount = chunkSmpl->size / (unsigned int)sizeof(short);
-	*pFloatBuffer = (float*)TSF_MALLOC(*pSmplCount * sizeof(float));
-	if (!*pFloatBuffer || !stream->read(stream->data, *pFloatBuffer, chunkSmpl->size)) return 0;
-	for (res = *pFloatBuffer, out = res + *pSmplCount, in = (short*)res + *pSmplCount; out != res;)
-		*(--out) = (float)(*(--in) / 32767.0);
+	*pFloatBuffer = (short*)TSF_MALLOC(*pSmplCount * sizeof(short));
+	if (!*pFloatBuffer || !stream->read(stream->data, *pFloatBuffer, *pSmplCount * sizeof(short))) return 0;
 	return 1;
 	#endif
 }
@@ -1026,11 +1167,6 @@ static void tsf_voice_envelope_nextsegment(struct tsf_voice_envelope* e, short a
 			e->samplesUntilNextSegment = (int)(e->parameters.attack * outSampleRate);
 			if (e->samplesUntilNextSegment > 0)
 			{
-				if (!e->isAmpEnv)
-				{
-					//mod env attack duration scales with velocity (velocity of 1 is full duration, max velocity is 0.125 times duration)
-					e->samplesUntilNextSegment = (int)(e->parameters.attack * ((145 - e->midiVelocity) / 144.0f) * outSampleRate);
-				}
 				e->segment = TSF_SEGMENT_ATTACK;
 				e->segmentIsExponential = TSF_FALSE;
 				e->level = 0.0f;
@@ -1057,8 +1193,8 @@ static void tsf_voice_envelope_nextsegment(struct tsf_voice_envelope* e, short a
 				e->level = 1.0f;
 				if (e->isAmpEnv)
 				{
-					// I don't truly understand this; just following what LinuxSampler does.
-					float mysterySlope = -9.226f / e->samplesUntilNextSegment;
+					// Falls by 96 dB in the decay time (SF2 and DLS, FluidSynth; LinuxSampler: 80 dB)
+					float mysterySlope = -11.0524f / e->samplesUntilNextSegment;
 					e->slope = TSF_EXPF(mysterySlope);
 					e->segmentIsExponential = TSF_TRUE;
 					if (e->parameters.sustain > 0.0f)
@@ -1092,8 +1228,8 @@ static void tsf_voice_envelope_nextsegment(struct tsf_voice_envelope* e, short a
 			e->samplesUntilNextSegment = tsf_voice_envelope_release_samples(e, outSampleRate);
 			if (e->isAmpEnv)
 			{
-				// I don't truly understand this; just following what LinuxSampler does.
-				float mysterySlope = -9.226f / e->samplesUntilNextSegment;
+				// Falls by 96 dB in the release time (SF2 and DLS, FluidSynth; LinuxSampler: 80 dB)
+				float mysterySlope = -11.0524f / e->samplesUntilNextSegment;
 				e->slope = TSF_EXPF(mysterySlope);
 				e->segmentIsExponential = TSF_TRUE;
 			}
@@ -1152,6 +1288,15 @@ static void tsf_voice_lowpass_setup(struct tsf_voice_lowpass* e, float Fc)
 	e->b2 = (1 - K * e->QInv + KK) * norm;
 }
 
+// Cutoff in cents to a fraction of the sample rate: FluidSynth keeps it from 5 Hz to 0.45 times the sample rate
+// (at 0.45 the filter is left out here)
+static float tsf_lowpass_fc(float cents, float outSampleRate)
+{
+	float fc = tsf_cents2Hertz(cents < 13500.0f ? cents : 13500.0f) / outSampleRate;
+	if (fc < 5.0f / outSampleRate) fc = 5.0f / outSampleRate;
+	return (fc < 0.45f ? fc : 0.45f);
+}
+
 static float tsf_voice_lowpass_process(struct tsf_voice_lowpass* e, double In)
 {
 	double Out = In * e->a0 + e->z1; e->z1 = In * e->a1 + e->z2 - e->b1 * Out; e->z2 = In * e->a0 - e->b2 * Out; return (float)Out;
@@ -1187,7 +1332,7 @@ static void tsf_voice_end(tsf* f, struct tsf_voice* v)
 	{
 		tsf_voice_envelope_nextsegment(&v->ampenv, TSF_SEGMENT_SUSTAIN, f->outSampleRate);
 		tsf_voice_envelope_nextsegment(&v->modenv, TSF_SEGMENT_SUSTAIN, f->outSampleRate);
-		if (v->region->loop_mode == TSF_LOOPMODE_SUSTAIN)
+		if (v->region.loop_mode == TSF_LOOPMODE_SUSTAIN)
 		{
 			// Continue playing, but stop looping.
 			v->loopEnd = v->loopStart;
@@ -1210,17 +1355,18 @@ static void tsf_voice_endquick(tsf* f, struct tsf_voice* v)
 
 static void tsf_voice_calcpitchratio(struct tsf_voice* v, float pitchShift, float outSampleRate)
 {
-	double note = v->playingKey + v->region->transpose + v->region->tune / 100.0;
-	double adjustedPitch = v->region->pitch_keycenter + (note - v->region->pitch_keycenter) * (v->region->pitch_keytrack / 100.0);
+	double note = v->playingKey + v->region.transpose + v->region.tune / 100.0;
+	double adjustedPitch = v->region.pitch_keycenter + (note - v->region.pitch_keycenter) * (v->region.pitch_keytrack / 100.0);
 	if (pitchShift) adjustedPitch += pitchShift;
 	v->pitchInputTimecents = adjustedPitch * 100.0;
-	v->pitchOutputFactor = v->region->sample_rate / (tsf_timecents2Secsd(v->region->pitch_keycenter * 100.0) * outSampleRate);
+	v->pitchOutputFactor = v->region.sample_rate / (tsf_timecents2Secsd(v->region.pitch_keycenter * 100.0) * outSampleRate);
 }
 
 static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, int numSamples)
 {
-	struct tsf_region* region = v->region;
-	float* input = f->fontSamples;
+	struct tsf_region* region = &v->region;
+	const short* input = f->fontSamples;
+	float* rev = (region->reverbSend > 0.0f ? f->reverbInput : TSF_NULL);
 	float* outL = outputBuffer;
 	float* outR = (f->outputmode == TSF_STEREO_UNWEAVED ? outL + numSamples : TSF_NULL);
 
@@ -1255,15 +1401,15 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 
 	while (numSamples)
 	{
-		float gainMono, gainLeft, gainRight;
+		float gainMono, gainLeft, gainRight, gainReverb;
 		int blockSamples = (numSamples > TSF_RENDER_EFFECTSAMPLEBLOCK ? TSF_RENDER_EFFECTSAMPLEBLOCK : numSamples);
 		numSamples -= blockSamples;
 
 		if (dynamicLowpass)
 		{
 			float fres = tmpInitialFilterFc + v->modlfo.level * tmpModLfoToFilterFc + v->modenv.level * tmpModEnvToFilterFc;
-			float lowpassFc = (fres <= 13500 ? tsf_cents2Hertz(fres) / tmpSampleRate : 1.0f);
-			tmpLowpass.active = (lowpassFc < 0.499f);
+			float lowpassFc = tsf_lowpass_fc(fres, tmpSampleRate);
+			tmpLowpass.active = (lowpassFc < 0.45f);
 			if (tmpLowpass.active) tsf_voice_lowpass_setup(&tmpLowpass, lowpassFc);
 		}
 
@@ -1274,6 +1420,7 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 			noteGain = tsf_decibelsToGain(v->noteGainDB + (v->modlfo.level * tmpModLfoToVolume));
 
 		gainMono = noteGain * v->ampenv.level;
+		gainReverb = gainMono * region->reverbSend;
 
 		// Update EG.
 		tsf_voice_envelope_process(&v->ampenv, blockSamples, tmpSampleRate);
@@ -1292,10 +1439,11 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 					unsigned int pos = (unsigned int)tmpSourceSamplePosition, nextPos = (pos >= tmpLoopEnd && isLooping ? tmpLoopStart : pos + 1);
 
 					// Simple linear interpolation.
-					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha);
+					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha) * (1.0f / 32767.0f);
 
 					// Low-pass filter.
 					if (tmpLowpass.active) val = tsf_voice_lowpass_process(&tmpLowpass, val);
+					if (rev) *rev++ += val * gainReverb;
 
 					*outL++ += val * gainLeft;
 					*outL++ += val * gainRight;
@@ -1313,10 +1461,11 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 					unsigned int pos = (unsigned int)tmpSourceSamplePosition, nextPos = (pos >= tmpLoopEnd && isLooping ? tmpLoopStart : pos + 1);
 
 					// Simple linear interpolation.
-					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha);
+					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha) * (1.0f / 32767.0f);
 
 					// Low-pass filter.
 					if (tmpLowpass.active) val = tsf_voice_lowpass_process(&tmpLowpass, val);
+					if (rev) *rev++ += val * gainReverb;
 
 					*outL++ += val * gainLeft;
 					*outR++ += val * gainRight;
@@ -1333,10 +1482,11 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 					unsigned int pos = (unsigned int)tmpSourceSamplePosition, nextPos = (pos >= tmpLoopEnd && isLooping ? tmpLoopStart : pos + 1);
 
 					// Simple linear interpolation.
-					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha);
+					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha) * (1.0f / 32767.0f);
 
 					// Low-pass filter.
 					if (tmpLowpass.active) val = tsf_voice_lowpass_process(&tmpLowpass, val);
+					if (rev) *rev++ += val * gainReverb;
 
 					*outL++ += val * gainMono;
 
@@ -1365,7 +1515,7 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	struct tsf_riffchunk chunkList;
 	struct tsf_hydra hydra;
 	void* rawBuffer = TSF_NULL;
-	float* floatBuffer = TSF_NULL;
+	short* floatBuffer = TSF_NULL;
 	tsf_u32 smplCount = 0;
 
 	if (!tsf_riffchunk_read(TSF_NULL, &chunkHead, stream) || !TSF_FourCCEquals(chunkHead.id, "sfbk"))
@@ -1455,6 +1605,454 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	return res;
 }
 
+// DLS --------------------------------------------------------------------------------------------
+// Downloadable Sounds level 1 (Windows' gm.dls) and 2, read like FluidSynth 2.6's fluid_dls.cpp:
+// the articulation of an instrument or of a region becomes SF2 generators and modulators.
+
+#define TSF_DLS_U16(p) ((tsf_u16)((p)[0] | ((p)[1] << 8)))
+#define TSF_DLS_U32(p) ((tsf_u32)(p)[0] | ((tsf_u32)(p)[1] << 8) | ((tsf_u32)(p)[2] << 16) | ((tsf_u32)(p)[3] << 24))
+// Moves the transform of the control to the source (DLS 2 transform bits: source in 10-15, control in 4-9)
+#define TSF_DLS_CTL_TO_SRC(trn) ((tsf_u16)((((trn) << 6) & 0xFC00) | ((trn) & 0xF)))
+#define TSF_DLS_SAMPLE_PADDING 8 // silence after each wave: the interpolation reads one sample past the end
+
+struct tsf_dls_chunk { const tsf_u8 *id, *type, *data; tsf_u32 size; };
+struct tsf_dls_wsmp { TSF_BOOL present, loop; int unityNote, fineTune, gain; tsf_u32 loopType, loopStart, loopLength; };
+struct tsf_dls_wave { const tsf_u8* data; int bits; tsf_u32 start, length, sampleRate; struct tsf_dls_wsmp wsmp; };
+struct tsf_dls_art
+{
+	float gen[61]; // SF2 generators the articulation sets (the DLS defaults of the LFOs if it doesn't)
+	TSF_BOOL set[61];
+	struct tsf_modulator mods[64];
+	int modNum;
+	float keyToPitch; // cents per 128 keys (12800: the usual 100 per key)
+};
+
+// The next chunk of [*pos, end): LIST and RIFF chunks have a type and the data after it
+static TSF_BOOL tsf_dls_next(const tsf_u8** pos, const tsf_u8* end, struct tsf_dls_chunk* c)
+{
+	tsf_u32 size;
+	if (end - *pos < 8) return TSF_FALSE;
+	size = TSF_DLS_U32(*pos + 4);
+	if (size > (tsf_u32)(end - *pos) - 8) return TSF_FALSE;
+	c->id = *pos, c->data = *pos + 8, c->size = size, c->type = TSF_NULL;
+	if ((TSF_FourCCEquals(c->id, "LIST") || TSF_FourCCEquals(c->id, "RIFF")) && size >= 4) c->type = c->data, c->data += 4, c->size -= 4;
+	*pos += 8 + size;
+	if ((size & 1) && *pos < end) (*pos)++;
+	return TSF_TRUE;
+}
+
+static TSF_BOOL tsf_dls_is(const struct tsf_dls_chunk* c, const char* fourcc)
+{
+	const tsf_u8* id = (c->type ? c->type : c->id);
+	return TSF_FourCCEquals(id, fourcc);
+}
+
+static void tsf_dls_read_wsmp(const struct tsf_dls_chunk* c, struct tsf_dls_wsmp* w)
+{
+	tsf_u32 cbSize;
+	if (c->size < 20) return;
+	cbSize = TSF_DLS_U32(c->data);
+	if (cbSize < 20) cbSize = 20;
+	w->present = TSF_TRUE;
+	w->unityNote = TSF_DLS_U16(c->data + 4);
+	w->fineTune = (short)TSF_DLS_U16(c->data + 6);
+	w->gain = (int)TSF_DLS_U32(c->data + 8); // 1/655360 dB
+	w->loop = (TSF_DLS_U32(c->data + 16) != 0 && cbSize <= c->size && c->size - cbSize >= 16);
+	if (w->loop)
+	{
+		const tsf_u8* l = c->data + cbSize;
+		w->loopType = TSF_DLS_U32(l + 4), w->loopStart = TSF_DLS_U32(l + 8), w->loopLength = TSF_DLS_U32(l + 12);
+	}
+}
+
+// A wave of the pool: mono 8 or 16-bit PCM (others are left out)
+static void tsf_dls_read_wave(const tsf_u8* pos, const tsf_u8* end, struct tsf_dls_wave* w)
+{
+	struct tsf_dls_chunk wave, c;
+	tsf_u32 format = 0, channels = 0, bytes = 0;
+	if (!tsf_dls_next(&pos, end, &wave) || !tsf_dls_is(&wave, "wave")) return;
+	for (pos = wave.data; tsf_dls_next(&pos, wave.data + wave.size, &c);)
+	{
+		if (tsf_dls_is(&c, "fmt ") && c.size >= 16)
+			format = TSF_DLS_U16(c.data), channels = TSF_DLS_U16(c.data + 2), w->sampleRate = TSF_DLS_U32(c.data + 4), w->bits = TSF_DLS_U16(c.data + 14);
+		else if (tsf_dls_is(&c, "wsmp")) tsf_dls_read_wsmp(&c, &w->wsmp);
+		else if (tsf_dls_is(&c, "data")) w->data = c.data, bytes = c.size;
+	}
+	if (format != 1 || channels != 1 || (w->bits != 8 && w->bits != 16) || !w->data || !w->sampleRate) { w->data = TSF_NULL; return; }
+	w->length = bytes / (w->bits / 8);
+}
+
+static void tsf_dls_art_init(struct tsf_dls_art* a)
+{
+	TSF_MEMSET(a, 0, sizeof(*a));
+	a->keyToPitch = 12800.0f;
+}
+
+// What an articulation doesn't set is the DLS default: for the LFOs 5 Hz after 10 ms (SF2: 8.2 Hz at once).
+// FluidSynth adds what an articulation sets to these, the DLS specification replaces them.
+static void tsf_dls_art_defaults(struct tsf_dls_art* a)
+{
+	if (!a->set[22]) a->gen[22] = -851.3179f, a->set[22] = TSF_TRUE;
+	if (!a->set[24]) a->gen[24] = -851.3179f, a->set[24] = TSF_TRUE;
+	if (!a->set[21]) a->gen[21] = -7972.6274f, a->set[21] = TSF_TRUE;
+	if (!a->set[23]) a->gen[23] = -7972.6274f, a->set[23] = TSF_TRUE;
+}
+
+// A DLS source with its transform as SF2 modulator source, -1 if not supported
+static int tsf_dls_mod_source(tsf_u16 src, int curve, TSF_BOOL bipolar, TSF_BOOL inverted)
+{
+	int index;
+	switch (src)
+	{
+		case 0x0000: return 0;                                                         // none
+		case 0x0002: index = 2; break;                                                 // velocity
+		case 0x0003: index = 3; break;                                                 // key number
+		case 0x0007: index = 10; break;                                                // poly pressure
+		case 0x0008: index = 13; break;                                                // channel pressure
+		case 0x0006: index = 14; break;                                                // pitch wheel
+		case 0x0100: index = 16; break;                                                // RPN 0: pitch bend range
+		case 0x0081: case 0x0087: case 0x008A: case 0x008B: case 0x00DB: case 0x00DD: // CC 1, 7, 10, 11, 91, 93
+			index = src; break;
+		default: return -1;
+	}
+	if (curve > 3) return -1;
+	return index | (inverted ? 0x100 : 0) | (bipolar ? 0x200 : 0) | (curve << 10);
+}
+
+// Adds a connection to a generator: its value if it has no source, else a modulator
+static void tsf_dls_art_add(struct tsf_dls_art* a, int gen, tsf_u16 src, tsf_u16 ctl, tsf_u16 trn, float scale)
+{
+	struct tsf_modulator m;
+	int s1, s2, i;
+	if (!src && !ctl) { a->gen[gen] += scale; a->set[gen] = TSF_TRUE; return; } // one more of a kind adds (FluidSynth)
+	// DLS 2 has no output transforms: one without a control is taken for the source's
+	if ((trn & 0xF) && !((trn >> 10) & 0xF) && !ctl) trn = (tsf_u16)((trn & ~0x3C00) | ((trn & 0xF) << 10));
+	s1 = tsf_dls_mod_source(src, (trn >> 10) & 0xF, (trn & 0x4000) != 0, (trn & 0x8000) != 0);
+	s2 = tsf_dls_mod_source(ctl, (trn >> 4) & 0xF, (trn & 0x100) != 0, (trn & 0x200) != 0);
+	if (s1 < 0 || s2 < 0) return;
+	// MIDI volume, expression, pan and the pitch wheel are tsf_channel's
+	if ((s1 & 0xFF) == 0x87 || (s1 & 0xFF) == 0x8A || (s1 & 0xFF) == 0x8B || (s1 & 0xFF) == 14 || (s1 & 0xFF) == 16) return;
+	m.src = (tsf_u16)s1, m.amtSrc = (tsf_u16)s2, m.dest = (tsf_u16)gen, m.trans = 0, m.amount = scale;
+	// Velocity to attenuation is meant inverted where a bank doesn't say so (FluidSynth)
+	if ((m.src & 0xFF) == 2 && gen == 48 && ((m.src >> 10) & 1)) m.src |= 0x100;
+	if (m.src == 0x0003 && !m.amtSrc && gen == 52) { a->keyToPitch = scale; return; }
+	for (i = 0; i != a->modNum; i++)
+		if (TSF_MOD_IDENTICAL(a->mods[i], m)) { a->mods[i].amount = scale; return; }
+	if (a->modNum < 64) a->mods[a->modNum++] = m;
+}
+
+// A connection block (FluidSynth's convert_dls_connectionblock_to_art)
+static void tsf_dls_art_block(struct tsf_dls_art* a, tsf_u16 src, tsf_u16 ctl, tsf_u16 dst, tsf_u16 trn, int scale16)
+{
+	float scale = scale16 / 65536.0f;
+	int gen;
+	if (dst == 0x0000 || dst == 0x0002 || dst == 0x0208 || dst == 0x030C) return; // none and reserved (gm.dls has those)
+	if (!src && ctl) src = ctl, ctl = 0, trn = TSF_DLS_CTL_TO_SRC(trn);
+	if (src == 0x0101 || src == 0x0102 || src == 0x0004) return; // RPN 1 and 2, EG1: not supported (FluidSynth neither)
+	if (src == 0x0003 && !ctl && dst == 0x0005 && !trn) return; // key number generator: not supported
+	// The LFOs and the second envelope are no modulator sources but generators of SF2, the control the source
+	if (src == 0x0001 || src == 0x0009 || src == 0x0005)
+	{
+		if (src == 0x0001) gen = (dst == 0x0003 ? 5 : (dst == 0x0500 ? 10 : (dst == 0x0001 ? 13 : -1)));
+		else if (src == 0x0009) gen = (dst == 0x0003 ? 6 : -1);
+		else gen = (dst == 0x0003 ? 7 : (dst == 0x0500 ? 11 : -1));
+		if (gen >= 0) tsf_dls_art_add(a, gen, ctl, 0, TSF_DLS_CTL_TO_SRC(trn), scale);
+		return;
+	}
+	switch (dst)
+	{
+		case 0x0001: gen = 48; scale = -scale; break;                                    // gain: attenuation
+		case 0x020A: gen = 37; a->gen[37] += 960.0f; a->set[37] = TSF_TRUE; scale *= -0.96f; break; // EG1 sustain level
+		case 0x030E: gen = 29; a->gen[29] += 1000.0f; a->set[29] = TSF_TRUE; scale = -scale; break; // EG2 sustain level
+		case 0x0003: gen = 52; break; // pitch (fine tune)
+		case 0x0004: gen = 17; break; // pan
+		case 0x0080: gen = 15; break; // chorus send
+		case 0x0081: gen = 16; break; // reverb send
+		case 0x0104: gen = 22; break; // LFO frequency
+		case 0x0105: gen = 21; break; // LFO delay
+		case 0x0114: gen = 24; break; // vibrato LFO frequency
+		case 0x0115: gen = 23; break; // vibrato LFO delay
+		case 0x0206: gen = 34; break; // EG1 attack
+		case 0x0207: gen = 36; break; // EG1 decay
+		case 0x0209: gen = 38; break; // EG1 release
+		case 0x020B: gen = 33; break; // EG1 delay
+		case 0x020C: gen = 35; break; // EG1 hold
+		case 0x030A: gen = 26; break; // EG2 attack
+		case 0x030B: gen = 28; break; // EG2 decay
+		case 0x030D: gen = 30; break; // EG2 release
+		case 0x030F: gen = 25; break; // EG2 delay
+		case 0x0310: gen = 27; break; // EG2 hold
+		case 0x0500: gen = 8; break;  // filter cutoff
+		case 0x0501: gen = 9; break;  // filter resonance
+		default: return;
+	}
+	tsf_dls_art_add(a, gen, src, ctl, trn, scale);
+}
+
+// The connection blocks of a lart or lar2 list
+static void tsf_dls_read_lart(const struct tsf_dls_chunk* lart, struct tsf_dls_art* a)
+{
+	const tsf_u8* pos;
+	struct tsf_dls_chunk c;
+	for (pos = lart->data; tsf_dls_next(&pos, lart->data + lart->size, &c);)
+	{
+		TSF_BOOL art1 = tsf_dls_is(&c, "art1");
+		tsf_u32 cbSize, num, i;
+		if ((!art1 && !tsf_dls_is(&c, "art2")) || c.size < 8) continue;
+		cbSize = TSF_DLS_U32(c.data), num = TSF_DLS_U32(c.data + 4);
+		if (cbSize < 8 || cbSize > c.size || num > (c.size - cbSize) / 12) continue;
+		for (i = 0; i != num; i++)
+		{
+			const tsf_u8* b = c.data + cbSize + 12 * i;
+			tsf_u16 src = TSF_DLS_U16(b), ctl = TSF_DLS_U16(b + 2), dst = TSF_DLS_U16(b + 4), trn = TSF_DLS_U16(b + 6);
+			if (art1) // DLS 1: one transform for source and control, the LFO is bipolar
+			{
+				trn = (tsf_u16)(((trn & 0xF) << 10) | ((trn & 0xF) << 4));
+				if (src == 0x0001 || src == 0x0009) trn |= 0x4000;
+				if (ctl == 0x0001 || ctl == 0x0009) trn |= 0x0100;
+			}
+			tsf_dls_art_block(a, src, ctl, dst, trn, (int)TSF_DLS_U32(b + 8));
+		}
+	}
+}
+
+// The generators an articulation sets (SF2 units), limited to their ranges like a SoundFont's
+static void tsf_dls_region_gens(struct tsf_region* r, const struct tsf_dls_art* art)
+{
+	struct tsf_region none;
+	int i;
+	for (i = 0; i != 61; i++)
+	{
+		union tsf_hydra_genamount amount;
+		float v = art->gen[i];
+		if (!art->set[i]) continue;
+		amount.shortAmount = (tsf_s16)(v < -32768.0f ? -32768 : (v > 32767.0f ? 32767 : (int)(v < 0 ? v - 0.5f : v + 0.5f)));
+		tsf_region_operator(r, (tsf_u16)i, &amount, TSF_NULL);
+	}
+	TSF_MEMSET(&none, 0, sizeof(none));
+	tsf_region_operator(r, 0, TSF_NULL, &none);
+	// cB to dB without the EMU factor of SoundFont attenuation generators (FluidSynth neither)
+	r->attenuation = (art->set[48] ? art->gen[48] * 0.1f : 0.0f);
+}
+
+// A region: 1 if made, 0 if it plays no wave, -1 if out of memory
+static int tsf_dls_region(tsf* res, struct tsf_region* r, const struct tsf_dls_chunk* rgn, const struct tsf_dls_art* insArt, const struct tsf_dls_wave* waves, tsf_u32 waveNum)
+{
+	// Default modulators of FluidSynth's DLS reader that tsf doesn't handle itself (see tsf_sf2_default_mods)
+	static const struct tsf_modulator defaults[] =
+	{
+		{ 0x0502,  48, 0, 0,  960.0f }, // velocity (negative concave) to attenuation
+		{ 0x0081,   6, 0, 0,   50.0f }, // modulation wheel to vibrato LFO pitch depth
+		{ 0x00DB,  16, 0, 0, 1000.0f }, // reverb depth (CC 91) to reverb send
+	};
+	struct tsf_dls_art rgnArt;
+	const struct tsf_dls_art* art = insArt;
+	const struct tsf_dls_wave* wave;
+	struct tsf_dls_wsmp rgnWsmp, w;
+	struct tsf_dls_chunk c;
+	const tsf_u8* pos;
+	TSF_BOOL hasRgnArt = TSF_FALSE;
+	tsf_u32 waveIndex = 0xFFFFFFFF;
+
+	tsf_region_clear(r, TSF_FALSE);
+	TSF_MEMSET(&rgnWsmp, 0, sizeof(rgnWsmp));
+	for (pos = rgn->data; tsf_dls_next(&pos, rgn->data + rgn->size, &c);)
+	{
+		if (tsf_dls_is(&c, "rgnh") && c.size >= 12)
+		{
+			tsf_u16 v;
+			v = TSF_DLS_U16(c.data);     r->lokey = (unsigned char)(v > 127 ? 127 : v);
+			v = TSF_DLS_U16(c.data + 2); r->hikey = (unsigned char)(v > 127 ? 127 : v);
+			v = TSF_DLS_U16(c.data + 4); r->lovel = (unsigned char)(v > 127 ? 127 : v);
+			v = TSF_DLS_U16(c.data + 6); r->hivel = (unsigned char)(v > 127 ? 127 : v);
+			r->group = TSF_DLS_U16(c.data + 10); // key group: exclusive class
+		}
+		else if (tsf_dls_is(&c, "wlnk") && c.size >= 12) waveIndex = TSF_DLS_U32(c.data + 8);
+		else if (tsf_dls_is(&c, "wsmp")) tsf_dls_read_wsmp(&c, &rgnWsmp);
+		else if (tsf_dls_is(&c, "lart") || tsf_dls_is(&c, "lar2"))
+		{
+			if (!hasRgnArt) tsf_dls_art_init(&rgnArt), hasRgnArt = TSF_TRUE;
+			tsf_dls_read_lart(&c, &rgnArt);
+		}
+	}
+	if (hasRgnArt) tsf_dls_art_defaults(&rgnArt);
+	if (waveIndex >= waveNum || !waves[waveIndex].data || !waves[waveIndex].length) return 0;
+	wave = &waves[waveIndex];
+	if (hasRgnArt) art = &rgnArt; // a region's articulation replaces the instrument's
+
+	if (art) tsf_dls_region_gens(r, art);
+	tsf_region_envtosecs(&r->ampenv, TSF_TRUE);
+	tsf_region_envtosecs(&r->modenv, TSF_FALSE);
+	r->delayModLFO = (r->delayModLFO < -11950.0f ? 0.0f : tsf_timecents2Secsf(r->delayModLFO));
+	r->delayVibLFO = (r->delayVibLFO < -11950.0f ? 0.0f : tsf_timecents2Secsf(r->delayVibLFO));
+	r->pitch_keytrack = (art ? (int)(art->keyToPitch / 128.0f + (art->keyToPitch < 0 ? -0.5f : 0.5f)) : 100);
+
+	// The region's wave sample settings, else the wave's own
+	w = (rgnWsmp.present ? rgnWsmp : wave->wsmp);
+	if (!w.present) w.unityNote = 60;
+	r->pitch_keycenter = (w.unityNote > 127 ? 127 : w.unityNote);
+	r->tune += w.fineTune;
+	r->attenuation -= w.gain / 655360.0f;
+	r->sample_rate = wave->sampleRate;
+	r->offset = wave->start;
+	r->end = wave->start + wave->length;
+	r->loop_mode = TSF_LOOPMODE_NONE;
+	if (w.loop && w.loopLength && w.loopStart < wave->length)
+	{
+		tsf_u32 loopEnd = (w.loopLength > wave->length - w.loopStart ? wave->length : w.loopStart + w.loopLength);
+		r->loop_mode = (w.loopType == 0 ? TSF_LOOPMODE_CONTINUOUS : TSF_LOOPMODE_SUSTAIN); // 1: loop until release
+		r->loop_start = wave->start + w.loopStart;
+		r->loop_end = wave->start + loopEnd - 1;
+	}
+	if (!tsf_region_mods(res, r, defaults, (int)(sizeof(defaults) / sizeof(defaults[0])), (art ? art->mods : TSF_NULL), (art ? art->modNum : 0), TSF_NULL, 0)) return -1;
+	return 1;
+}
+
+// An instrument: 1 if made, 0 if out of memory
+static int tsf_dls_instrument(tsf* res, const struct tsf_dls_chunk* ins, struct tsf_preset* preset, const struct tsf_dls_wave* waves, tsf_u32 waveNum)
+{
+	struct tsf_dls_art art;
+	struct tsf_dls_chunk c, lrgn, info;
+	const tsf_u8* pos;
+	TSF_BOOL hasArt = TSF_FALSE;
+	tsf_u32 bank = 0, program = 0;
+	int regionNum = 0;
+
+	TSF_MEMSET(&lrgn, 0, sizeof(lrgn));
+	for (pos = ins->data; tsf_dls_next(&pos, ins->data + ins->size, &c);)
+	{
+		if (tsf_dls_is(&c, "insh") && c.size >= 12) bank = TSF_DLS_U32(c.data + 4), program = TSF_DLS_U32(c.data + 8);
+		else if (tsf_dls_is(&c, "lrgn")) lrgn = c;
+		else if (tsf_dls_is(&c, "lart") || tsf_dls_is(&c, "lar2"))
+		{
+			if (!hasArt) tsf_dls_art_init(&art), hasArt = TSF_TRUE;
+			tsf_dls_read_lart(&c, &art);
+		}
+		else if (tsf_dls_is(&c, "INFO"))
+		{
+			const tsf_u8* ipos;
+			for (ipos = c.data; tsf_dls_next(&ipos, c.data + c.size, &info);)
+				if (tsf_dls_is(&info, "INAM"))
+				{
+					tsf_u32 n = (info.size < sizeof(preset->presetName) - 1 ? info.size : (tsf_u32)sizeof(preset->presetName) - 1);
+					TSF_MEMCPY(preset->presetName, info.data, n);
+				}
+		}
+	}
+	// Drum kits are bank 128 for tsf_channel_set_presetnumber, a melodic bank is the bank select MSB (and LSB)
+	preset->preset = (tsf_u16)(program & 0x7F);
+	if (bank & 0x80000000) preset->bank = 128;
+	else if (bank & 0x7F) preset->bank = (tsf_u16)((((bank >> 8) & 0x7F) << 7) | (bank & 0x7F));
+	else preset->bank = (tsf_u16)((bank >> 8) & 0x7F);
+
+	if (hasArt) tsf_dls_art_defaults(&art);
+	if (lrgn.data)
+		for (pos = lrgn.data; tsf_dls_next(&pos, lrgn.data + lrgn.size, &c);)
+			if (tsf_dls_is(&c, "rgn ") || tsf_dls_is(&c, "rgn2")) regionNum++;
+	preset->regions = (struct tsf_region*)TSF_MALLOC((regionNum ? regionNum : 1) * sizeof(struct tsf_region));
+	if (!preset->regions) return 0;
+	if (lrgn.data)
+		for (pos = lrgn.data; tsf_dls_next(&pos, lrgn.data + lrgn.size, &c);)
+			if (tsf_dls_is(&c, "rgn ") || tsf_dls_is(&c, "rgn2"))
+			{
+				int made = tsf_dls_region(res, &preset->regions[preset->regionNum], &c, (hasArt ? &art : TSF_NULL), waves, waveNum);
+				if (made < 0) return 0;
+				preset->regionNum += made;
+			}
+	return 1;
+}
+
+TSFDEF tsf* tsf_load_dls_memory(const void* buffer, int size)
+{
+	const tsf_u8 *file = (const tsf_u8*)buffer, *pos;
+	struct tsf_dls_chunk riff, c, lins, ptbl, wvpl;
+	struct tsf_dls_wave* waves = TSF_NULL;
+	tsf_u32 waveNum, cbSize, i, sampleCount = 0;
+	short* samples;
+	tsf* res;
+	int presetNum = 0;
+
+	if (!buffer || size < 12) return TSF_NULL;
+	pos = file;
+	if (!tsf_dls_next(&pos, file + size, &riff) || !TSF_FourCCEquals(riff.id, "RIFF") || !tsf_dls_is(&riff, "DLS ")) return TSF_NULL;
+	TSF_MEMSET(&lins, 0, sizeof(lins)); TSF_MEMSET(&ptbl, 0, sizeof(ptbl)); TSF_MEMSET(&wvpl, 0, sizeof(wvpl));
+	for (pos = riff.data; tsf_dls_next(&pos, riff.data + riff.size, &c);)
+	{
+		if (tsf_dls_is(&c, "lins")) lins = c;
+		else if (tsf_dls_is(&c, "ptbl")) ptbl = c;
+		else if (tsf_dls_is(&c, "wvpl")) wvpl = c;
+	}
+	if (!lins.data || !ptbl.data || !wvpl.data || ptbl.size < 8) return TSF_NULL;
+
+	// Waves: the pool table has the offset of each in the wave pool
+	cbSize = TSF_DLS_U32(ptbl.data), waveNum = TSF_DLS_U32(ptbl.data + 4);
+	if (cbSize < 8 || cbSize > ptbl.size || waveNum > (ptbl.size - cbSize) / 4) return TSF_NULL;
+	waves = (struct tsf_dls_wave*)TSF_MALLOC((waveNum ? waveNum : 1) * sizeof(struct tsf_dls_wave));
+	if (!waves) return TSF_NULL;
+	TSF_MEMSET(waves, 0, (waveNum ? waveNum : 1) * sizeof(struct tsf_dls_wave));
+	for (i = 0; i != waveNum; i++)
+	{
+		tsf_u32 offset = TSF_DLS_U32(ptbl.data + cbSize + 4 * i);
+		if (offset < wvpl.size) tsf_dls_read_wave(wvpl.data + offset, wvpl.data + wvpl.size, &waves[i]);
+		if (waves[i].length > 0x7FFFFFF - sampleCount) waves[i].data = TSF_NULL, waves[i].length = 0;
+		if (waves[i].data) waves[i].start = sampleCount, sampleCount += waves[i].length + TSF_DLS_SAMPLE_PADDING;
+	}
+	samples = (short*)TSF_MALLOC((sampleCount ? sampleCount : 1) * sizeof(short));
+	if (!samples) { TSF_FREE(waves); return TSF_NULL; }
+	for (i = 0; i != waveNum; i++)
+	{
+		const struct tsf_dls_wave* w = &waves[i];
+		short* out = samples + w->start;
+		tsf_u32 j;
+		if (!w->data) continue;
+		if (w->bits == 16) for (j = 0; j != w->length; j++) out[j] = (short)TSF_DLS_U16(w->data + 2 * j);
+		else for (j = 0; j != w->length; j++) out[j] = (short)((w->data[j] - 128) * 256); // 8-bit is unsigned
+		TSF_MEMSET(out + w->length, 0, TSF_DLS_SAMPLE_PADDING * sizeof(short));
+	}
+
+	res = (tsf*)TSF_MALLOC(sizeof(tsf));
+	if (!res) { TSF_FREE(samples); TSF_FREE(waves); return TSF_NULL; }
+	TSF_MEMSET(res, 0, sizeof(tsf));
+	res->fontSamples = samples;
+	res->outSampleRate = 44100.0f;
+
+	// Instruments
+	for (pos = lins.data; tsf_dls_next(&pos, lins.data + lins.size, &c);)
+		if (tsf_dls_is(&c, "ins ")) presetNum++;
+	res->presets = (struct tsf_preset*)TSF_MALLOC((presetNum ? presetNum : 1) * sizeof(struct tsf_preset));
+	if (!res->presets) { tsf_close(res); TSF_FREE(waves); return TSF_NULL; }
+	TSF_MEMSET(res->presets, 0, (presetNum ? presetNum : 1) * sizeof(struct tsf_preset));
+	for (pos = lins.data; tsf_dls_next(&pos, lins.data + lins.size, &c);)
+		if (tsf_dls_is(&c, "ins "))
+		{
+			if (!tsf_dls_instrument(res, &c, &res->presets[res->presetNum++], waves, waveNum)) { tsf_close(res); TSF_FREE(waves); return TSF_NULL; }
+		}
+	TSF_FREE(waves);
+	return res;
+}
+
+#ifndef TSF_NO_STDIO
+TSFDEF tsf* tsf_load_dls_filename(const char* filename)
+{
+	tsf* res = TSF_NULL;
+	void* buffer;
+	long size;
+	#if __STDC_WANT_SECURE_LIB__
+	FILE* f = TSF_NULL; fopen_s(&f, filename, "rb");
+	#else
+	FILE* f = fopen(filename, "rb");
+	#endif
+	if (!f) return TSF_NULL;
+	if (fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) > 0 && size < 0x7FFFFFFF && fseek(f, 0, SEEK_SET) == 0 && (buffer = TSF_MALLOC(size)) != TSF_NULL)
+	{
+		if (fread(buffer, 1, size, f) == (size_t)size) res = tsf_load_dls_memory(buffer, (int)size);
+		TSF_FREE(buffer);
+	}
+	fclose(f);
+	return res;
+}
+#endif
+
 TSFDEF tsf* tsf_copy(tsf* f)
 {
 	tsf* res;
@@ -1484,6 +2082,7 @@ TSFDEF void tsf_close(tsf* f)
 		for (; preset != presetEnd; preset++) TSF_FREE(preset->regions);
 		TSF_FREE(f->presets);
 		TSF_FREE(f->fontSamples);
+		TSF_FREE(f->mods);
 		TSF_FREE(f->refCount);
 	}
 	TSF_FREE(f->channels);
@@ -1550,6 +2149,128 @@ TSFDEF int tsf_set_max_voices(tsf* f, int max_voices)
 	return 1;
 }
 
+// FluidSynth's concave and convex curves (SF2 8.2.4), x from 0 to 127
+static float tsf_mod_curve_point(int i, TSF_BOOL convex)
+{
+	if (i <= 0) return 0.0f;
+	if (i >= 127) return 1.0f;
+	return (float)(convex ? 1.0 + (400.0 / 960.0) * TSF_LOG10(i / 127.0) : -(400.0 / 960.0) * TSF_LOG10((127 - i) / 127.0));
+}
+
+static float tsf_mod_curve(float x, TSF_BOOL convex)
+{
+	int i = (int)x;
+	if (x < 0.0f) return 0.0f;
+	if (i >= 127) return 1.0f;
+	return tsf_mod_curve_point(i, convex) + (tsf_mod_curve_point(i + 1, convex) - tsf_mod_curve_point(i, convex)) * (x - i);
+}
+
+// The value of a modulator source like FluidSynth's fluid_mod_transform_source_value
+static float tsf_mod_source(tsf_u16 src, const struct tsf_channel* c, int key, int vel)
+{
+	float val, range = 128.0f, norm, inv;
+	int index = src & 0x7F, type = src >> 10;
+	TSF_BOOL negative = (src & 0x100) != 0, bipolar = (src & 0x200) != 0;
+	if (src & 0x80) val = (c ? c->cc[index] : 0);
+	else switch (index)
+	{
+		case 0: return 1.0f; // no source
+		case 2: val = (float)vel; break;
+		case 3: val = (float)key; break;
+		case 14: val = (c ? c->pitchWheel : 8192); range = 16384.0f; break;
+		case 16: val = (c ? c->pitchRange : 2.0f); break;
+		default: val = 0.0f; break; // key and channel pressure
+	}
+	norm = val / range;
+	inv = 1.0f - 1.0f / range - norm;
+	val = (negative ? inv : norm);
+	if (!bipolar)
+	{
+		if (type == 3) return (val >= 0.5f ? 1.0f : 0.0f);
+		if (type == 1 || type == 2)
+		{
+			val = tsf_mod_curve(128.0f * val, type == 2);
+			if (val > (range - 1.0f) / range) val = (range - 1.0f) / range;
+		}
+		return val;
+	}
+	if (val != (range - 1.0f) / range) val = -1.0f + 2.0f * val;
+	if (type == 3) return (val >= 0.0f ? 1.0f : -1.0f);
+	if (type == 1 || type == 2)
+	{
+		if (val >= 0.0f)
+		{
+			val = tsf_mod_curve(128.0f * val, type == 2);
+			if (val > (range - 1.0f) / range) val = (range - 1.0f) / range;
+		}
+		else val = -tsf_mod_curve(-128.0f * val, type == 2);
+	}
+	return val;
+}
+
+// Seconds of an envelope or LFO time (0 stands for the shortest), changed by timecents
+static float tsf_secs_add_timecents(float secs, float timecents, float maxTimecents)
+{
+	float tc = (secs > 0.0f ? (float)(1200.0 / 0.69314718055994531 * TSF_LOG(secs)) : -12000.0f) + timecents;
+	if (tc > maxTimecents) tc = maxTimecents;
+	return (tc < -11950.0f ? 0.0f : tsf_timecents2Secsf(tc));
+}
+
+static int tsf_clamp_int(float val, int vmin, int vmax)
+{
+	int res = (int)(val < 0 ? val - 0.5f : val + 0.5f);
+	return (res < vmin ? vmin : (res > vmax ? vmax : res));
+}
+
+// Applies the region's modulators to a copy of it for one note (the sum per generator like FluidSynth,
+// in the units of tsf_region)
+static void tsf_region_modulate(struct tsf_region* r, const struct tsf_modulator* mods, const struct tsf_channel* c, int key, int vel)
+{
+	float sum[61];
+	int i;
+	TSF_MEMSET(sum, 0, sizeof(sum));
+	for (i = 0; i != r->modNum; i++)
+	{
+		const struct tsf_modulator* m = &mods[i];
+		float v1 = tsf_mod_source(m->src, c, key, vel), v2 = tsf_mod_source(m->amtSrc, c, key, vel);
+		float val = m->amount * v1 * v2;
+		sum[m->dest] += (m->trans == 2 && val < 0 ? -val : val);
+	}
+	r->modLfoToPitch    = tsf_clamp_int(r->modLfoToPitch    + sum[ 5], -12000, 12000);
+	r->vibLfoToPitch    = tsf_clamp_int(r->vibLfoToPitch    + sum[ 6], -12000, 12000);
+	r->modEnvToPitch    = tsf_clamp_int(r->modEnvToPitch    + sum[ 7], -12000, 12000);
+	r->initialFilterFc  = tsf_clamp_int(r->initialFilterFc  + sum[ 8],   1500, 13500);
+	r->initialFilterQ   = tsf_clamp_int(r->initialFilterQ   + sum[ 9],      0,   960);
+	r->modLfoToFilterFc = tsf_clamp_int(r->modLfoToFilterFc + sum[10], -12000, 12000);
+	r->modEnvToFilterFc = tsf_clamp_int(r->modEnvToFilterFc + sum[11], -12000, 12000);
+	r->modLfoToVolume   = tsf_clamp_int(r->modLfoToVolume   + sum[13],   -960,   960);
+	r->pan += sum[17] * 0.001f;
+	if (r->pan < -0.5f) r->pan = -0.5f; else if (r->pan > 0.5f) r->pan = 0.5f;
+	if (sum[21]) r->delayModLFO = tsf_secs_add_timecents(r->delayModLFO, sum[21], 5000.0f);
+	r->freqModLFO = tsf_clamp_int(r->freqModLFO + sum[22], -16000, 4500);
+	if (sum[23]) r->delayVibLFO = tsf_secs_add_timecents(r->delayVibLFO, sum[23], 5000.0f);
+	r->freqVibLFO = tsf_clamp_int(r->freqVibLFO + sum[24], -16000, 4500);
+	if (sum[25]) r->modenv.delay = tsf_secs_add_timecents(r->modenv.delay, sum[25], 5000.0f);
+	if (sum[26]) r->modenv.attack = tsf_secs_add_timecents(r->modenv.attack, sum[26], 8000.0f);
+	if (sum[27]) r->modenv.hold = (r->modenv.keynumToHold ? r->modenv.hold + sum[27] : tsf_secs_add_timecents(r->modenv.hold, sum[27], 5000.0f));
+	if (sum[28]) r->modenv.decay = (r->modenv.keynumToDecay ? r->modenv.decay + sum[28] : tsf_secs_add_timecents(r->modenv.decay, sum[28], 8000.0f));
+	if (sum[29]) { r->modenv.sustain -= sum[29] / 1000.0f; if (r->modenv.sustain < 0.0f) r->modenv.sustain = 0.0f; else if (r->modenv.sustain > 1.0f) r->modenv.sustain = 1.0f; }
+	if (sum[30]) r->modenv.release = tsf_secs_add_timecents(r->modenv.release, sum[30], 8000.0f);
+	if (sum[33]) r->ampenv.delay = tsf_secs_add_timecents(r->ampenv.delay, sum[33], 5000.0f);
+	if (sum[34]) r->ampenv.attack = tsf_secs_add_timecents(r->ampenv.attack, sum[34], 8000.0f);
+	if (sum[35]) r->ampenv.hold = (r->ampenv.keynumToHold ? r->ampenv.hold + sum[35] : tsf_secs_add_timecents(r->ampenv.hold, sum[35], 5000.0f));
+	if (sum[36]) r->ampenv.decay = (r->ampenv.keynumToDecay ? r->ampenv.decay + sum[36] : tsf_secs_add_timecents(r->ampenv.decay, sum[36], 8000.0f));
+	if (sum[37]) { r->ampenv.sustain *= tsf_decibelsToGain(-sum[37] / 10.0f); if (r->ampenv.sustain > 1.0f) r->ampenv.sustain = 1.0f; }
+	if (sum[38]) r->ampenv.release = tsf_secs_add_timecents(r->ampenv.release, sum[38], 8000.0f);
+	r->reverbSend = (r->reverbSend + sum[16]) * 0.001f;
+	if (r->reverbSend < 0.0f) r->reverbSend = 0.0f; else if (r->reverbSend > 1.0f) r->reverbSend = 1.0f;
+	r->attenuation += sum[48] * 0.1f;
+	if (r->attenuation < 0.0f) r->attenuation = 0.0f; else if (r->attenuation > 144.0f) r->attenuation = 144.0f;
+	r->transpose += tsf_clamp_int(sum[51], -120, 120);
+	r->tune += tsf_clamp_int(sum[52], -12000, 12000);
+	r->pitch_keytrack = tsf_clamp_int(r->pitch_keytrack + sum[56], 0, 1200);
+}
+
 TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
 {
 	short midiVelocity = (short)(vel * 127);
@@ -1570,7 +2291,7 @@ TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
 		if (region->group)
 		{
 			for (; v != vEnd; v++)
-				if (v->playingPreset == preset_index && v->region->group == region->group) tsf_voice_endquick(f, v);
+				if (v->playingPreset == preset_index && v->region.group == region->group) tsf_voice_endquick(f, v);
 				else if (v->playingPreset == -1 && !voice) voice = v;
 		}
 		else for (; v != vEnd; v++) if (v->playingPreset == -1) { voice = v; break; }
@@ -1611,12 +2332,15 @@ TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
 			}
 		}
 
-		voice->region = region;
+		voice->region = *region;
 		voice->playingPreset = preset_index;
 		voice->playingKey = key;
 		voice->playIndex = voicePlayIndex;
 		voice->heldSustain = 0;
-		voice->noteGainDB = f->globalGainDB - region->attenuation - tsf_gainToDecibels(1.0f / vel);
+		tsf_region_modulate(&voice->region, f->mods + region->modIndex, (f->channels ? &f->channels->channels[f->channels->activeChannel] : TSF_NULL), key, midiVelocity);
+		// The filter's gain is lowered by half its resonance (SF2 8.1.3 initialFilterQ), like FluidSynth does
+		lowpassFilterQDB = voice->region.initialFilterQ / 10.0f - 3.01f;
+		voice->noteGainDB = f->globalGainDB - voice->region.attenuation - lowpassFilterQDB * 0.5f;
 
 		if (f->channels)
 		{
@@ -1626,33 +2350,32 @@ TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
 		{
 			tsf_voice_calcpitchratio(voice, 0, f->outSampleRate);
 			// The SFZ spec is silent about the pan curve, but a 3dB pan law seems common. This sqrt() curve matches what Dimension LE does; Alchemy Free seems closer to sin(adjustedPan * pi/2).
-			voice->panFactorLeft  = TSF_SQRTF(0.5f - region->pan);
-			voice->panFactorRight = TSF_SQRTF(0.5f + region->pan);
+			voice->panFactorLeft  = TSF_SQRTF(0.5f - voice->region.pan);
+			voice->panFactorRight = TSF_SQRTF(0.5f + voice->region.pan);
 		}
 
 		// Offset/end.
-		voice->sourceSamplePosition = region->offset;
+		voice->sourceSamplePosition = voice->region.offset;
 
 		// Loop.
-		doLoop = (region->loop_mode != TSF_LOOPMODE_NONE && region->loop_start < region->loop_end);
-		voice->loopStart = (doLoop ? region->loop_start : 0);
-		voice->loopEnd = (doLoop ? region->loop_end : 0);
+		doLoop = (voice->region.loop_mode != TSF_LOOPMODE_NONE && voice->region.loop_start < voice->region.loop_end);
+		voice->loopStart = (doLoop ? voice->region.loop_start : 0);
+		voice->loopEnd = (doLoop ? voice->region.loop_end : 0);
 
 		// Setup envelopes.
-		tsf_voice_envelope_setup(&voice->ampenv, &region->ampenv, key, midiVelocity, TSF_TRUE, f->outSampleRate);
-		tsf_voice_envelope_setup(&voice->modenv, &region->modenv, key, midiVelocity, TSF_FALSE, f->outSampleRate);
+		tsf_voice_envelope_setup(&voice->ampenv, &voice->region.ampenv, key, midiVelocity, TSF_TRUE, f->outSampleRate);
+		tsf_voice_envelope_setup(&voice->modenv, &voice->region.modenv, key, midiVelocity, TSF_FALSE, f->outSampleRate);
 
 		// Setup lowpass filter.
-		lowpassFc = (region->initialFilterFc <= 13500 ? tsf_cents2Hertz((float)region->initialFilterFc) / f->outSampleRate : 1.0f);
-		lowpassFilterQDB = region->initialFilterQ / 10.0f;
+		lowpassFc = tsf_lowpass_fc((float)voice->region.initialFilterFc, f->outSampleRate);
 		voice->lowpass.QInv = 1.0 / TSF_POW(10.0, (lowpassFilterQDB / 20.0));
 		voice->lowpass.z1 = voice->lowpass.z2 = 0;
-		voice->lowpass.active = (lowpassFc < 0.499f);
+		voice->lowpass.active = (lowpassFc < 0.45f);
 		if (voice->lowpass.active) tsf_voice_lowpass_setup(&voice->lowpass, lowpassFc);
 
 		// Setup LFO filters.
-		tsf_voice_lfo_setup(&voice->modlfo, region->delayModLFO, region->freqModLFO, f->outSampleRate);
-		tsf_voice_lfo_setup(&voice->viblfo, region->delayVibLFO, region->freqVibLFO, f->outSampleRate);
+		tsf_voice_lfo_setup(&voice->modlfo, voice->region.delayModLFO, voice->region.freqModLFO, f->outSampleRate);
+		tsf_voice_lfo_setup(&voice->viblfo, voice->region.delayVibLFO, voice->region.freqVibLFO, f->outSampleRate);
 	}
 	return 1;
 }
@@ -1747,7 +2470,7 @@ TSFDEF void tsf_render_float(tsf* f, float* buffer, int samples, int flag_mixing
 static void tsf_channel_setup_voice(tsf* f, struct tsf_voice* v)
 {
 	struct tsf_channel* c = &f->channels->channels[f->channels->activeChannel];
-	float newpan = v->region->pan + c->panOffset;
+	float newpan = v->region.pan + c->panOffset;
 	v->playingChannel = f->channels->activeChannel;
 	v->noteGainDB += c->gainDB;
 	tsf_voice_calcpitchratio(v, (c->pitchWheel == 8192 ? c->tuning : ((c->pitchWheel / 16383.0f * c->pitchRange * 2.0f) - c->pitchRange + c->tuning)), f->outSampleRate);
@@ -1781,13 +2504,20 @@ static struct tsf_channel* tsf_channel_init(tsf* f, int channel)
 		struct tsf_channel* c = &f->channels->channels[i];
 		c->presetIndex = c->bank = 0;
 		c->pitchWheel = c->midiPan = 8192;
-		c->midiVolume = c->midiExpression = 16383;
+		c->midiVolume = 100 << 7; // the General MIDI default (FluidSynth too)
+		c->midiExpression = 16383;
 		c->midiRPN = 0xFFFF;
 		c->midiData = c->sustain = 0;
 		c->panOffset = 0.0f;
-		c->gainDB = 0.0f;
+		c->gainDB = tsf_gainToDecibels(TSF_POWF(100.0f / 127.0f, 2.0f)); // see TCMC_SET_VOLUME
 		c->pitchRange = 2.0f;
 		c->tuning = 0.0f;
+		TSF_MEMSET(c->cc, 0, sizeof(c->cc));
+		c->cc[7] = 100;
+		c->cc[11] = 127;
+		c->cc[8] = c->cc[10] = 64;
+		TSF_MEMSET(c->cc + 70, 64, 10);
+		c->cc[98] = c->cc[99] = c->cc[100] = c->cc[101] = 127;
 	}
 	return &f->channels->channels[channel];
 }
@@ -1859,7 +2589,7 @@ TSFDEF int tsf_channel_set_pan(tsf* f, int channel, float pan)
 	for (v = f->voices, vEnd = v + f->voiceNum; v != vEnd; v++)
 		if (v->playingPreset != -1 && v->playingChannel == channel)
 		{
-			float newpan = v->region->pan + pan - 0.5f;
+			float newpan = v->region.pan + pan - 0.5f;
 			if      (newpan <= -0.5f) { v->panFactorLeft = 1.0f; v->panFactorRight = 0.0f; }
 			else if (newpan >=  0.5f) { v->panFactorLeft = 0.0f; v->panFactorRight = 1.0f; }
 			else { v->panFactorLeft = TSF_SQRTF(0.5f - newpan); v->panFactorRight = TSF_SQRTF(0.5f + newpan); }
@@ -1986,6 +2716,7 @@ TSFDEF int tsf_channel_midi_control(tsf* f, int channel, int controller, int con
 {
 	struct tsf_channel* c = tsf_channel_init(f, channel);
 	if (!c) return 0;
+	if (controller >= 0 && controller < 120) c->cc[controller] = (unsigned char)(control_value & 0x7F);
 	switch (controller)
 	{
 		case   7 /*VOLUME_MSB*/      : c->midiVolume     = (unsigned short)((c->midiVolume     & 0x7F  ) | (control_value << 7)); goto TCMC_SET_VOLUME;
@@ -2006,21 +2737,27 @@ TSFDEF int tsf_channel_midi_control(tsf* f, int channel, int controller, int con
 		case 120 /*ALL_SOUND_OFF*/   : tsf_channel_sounds_off_all(f, channel); return 1;
 		case 123 /*ALL_NOTES_OFF*/   : tsf_channel_note_off_all(f, channel);   return 1;
 		case 121 /*ALL_CTRL_OFF*/    :
-			c->midiVolume = c->midiExpression = 16383;
-			c->midiPan = 8192;
-			c->bank = 0;
+		{
+			// MIDI RP-015 (FluidSynth too): bank, volume, pan, balance, sound controllers, effect depths,
+			// the pitch bend range and the tuning stay
+			int j;
+			for (j = 0; j < 120; j++)
+				if (!(j == 0 || j == 32 || j == 7 || j == 39 || j == 10 || j == 42 || j == 8 || j == 40 || (j >= 70 && j <= 79) || (j >= 91 && j <= 95)))
+					c->cc[j] = 0;
+			c->cc[11] = c->cc[43] = 127;
+			c->cc[98] = c->cc[99] = c->cc[100] = c->cc[101] = 127;
+			c->midiExpression = 16383;
 			c->midiRPN = 0xFFFF;
 			c->midiData = 0;
-			tsf_channel_set_volume(f, channel, 1.0f);
-			tsf_channel_set_pan(f, channel, 0.5f);
-			tsf_channel_set_pitchrange(f, channel, 2.0f);
-			tsf_channel_set_tuning(f, channel, 0);
-			return 1;
+			tsf_channel_set_pitchwheel(f, channel, 8192);
+			tsf_channel_set_sustain(f, channel, 0);
+			goto TCMC_SET_VOLUME;
+		}
 	}
 	return 1;
 TCMC_SET_VOLUME:
-	//Raising to the power of 3 seems to result in a decent sounding volume curve for MIDI
-	tsf_channel_set_volume(f, channel, TSF_POWF((c->midiVolume / 16383.0f) * (c->midiExpression / 16383.0f), 3.0f));
+	//Like the SoundFont default modulators of MIDI volume and expression (each 40*log10 of the 7-bit value)
+	tsf_channel_set_volume(f, channel, TSF_POWF((c->midiVolume >> 7) / 127.0f * ((c->midiExpression >> 7) / 127.0f), 2.0f));
 	return 1;
 TCMC_SET_PAN:
 	tsf_channel_set_pan(f, channel, c->midiPan / 16383.0f);

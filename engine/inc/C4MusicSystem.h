@@ -2,6 +2,8 @@
 
 /* Handles Music.c4g and randomly plays songs */
 
+#include <MidiPlayer.h>
+
 class C4MusicSystem {
 public:
   C4MusicSystem();
@@ -11,6 +13,8 @@ protected:
   C4Group MusicFile;
   C4Group *pMusicFile;
   BOOL fPlaying;
+  // Synthesizer
+  MidiPlayer Player;
 
 public:
   void Default();
