@@ -446,3 +446,14 @@ BOOL skstream::is_writeable()
     if (iResult==0) return FALSE;
     return TRUE;
 }
+
+void skstream::set_timeout(int seconds)
+{
+#ifdef _WIN32
+    DWORD timeout = seconds * 1000;
+#else
+    struct timeval timeout = {seconds, 0};
+#endif
+    setsockopt(_socket, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
+    setsockopt(_socket, SOL_SOCKET, SO_SNDTIMEO, (const char *)&timeout, sizeof(timeout));
+}

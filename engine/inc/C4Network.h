@@ -53,6 +53,7 @@ public:
   BOOL HandleJoin(C4Stream *pStrm);
   const char *GetClientName(int iClient);
   int GetClientCount();
+  BOOL CheckConnections(); // Dedicated server
   int GetClientNumber();
   // Synchronous control
   BOOL Execute();

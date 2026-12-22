@@ -84,6 +84,7 @@ public:
   BOOL Init(const char *szCmdLine);
   BOOL Execute();
   BOOL ExecuteFrame();
+  BOOL WaitingForPlayers(); // Dedicated server
   BOOL FrameDue(int iMsecs);
   BOOL Save(C4Group &hGroup, BOOL fSaveGame, BOOL fNetwork);
   BOOL SaveNetworkReference(C4Group &hGroup, BOOL fDenied = FALSE);

@@ -13,6 +13,8 @@
 // GET / and GET /cgi-bin/cpmaster.pl show the list in a browser.
 //
 // Usage: masterserver [port] [message of the day]
+//
+// Behind a reverse proxy on the same computer the hosts are told apart by X-Forwarded-For.
 
 #include <algorithm>
 #include <atomic>
@@ -176,6 +178,7 @@ void removeOldGames() { // locked by the caller
 
 struct Request {
   string method, path, body;
+  string forwarded_for; // address of the client, from a reverse proxy
 };
 
 struct Response {
@@ -237,7 +240,17 @@ string readRequest(Socket sock, Request &req) {
   size_t length = 0;
   while (getline(header, line)) {
     const size_t colon = line.find(':');
-    if (colon == string::npos || lower(line.substr(0, colon)) != "content-length")
+    if (colon == string::npos)
+      continue;
+    const string name = lower(line.substr(0, colon));
+    if (name == "x-forwarded-for") {
+      // the last address is the one that the proxy itself has seen
+      const size_t comma = line.rfind(',');
+      const size_t start = line.find_first_not_of(" \t", (comma == string::npos ? colon : comma) + 1);
+      const size_t stop = line.find_last_not_of(" \t\r");
+      req.forwarded_for = start == string::npos || stop < start ? "" : line.substr(start, stop - start + 1);
+    }
+    if (name != "content-length")
       continue;
     const string value = line.substr(colon + 1);
     char *stop = nullptr;
@@ -363,7 +376,13 @@ Response handle(const Request &req, const string &address) {
   return gameFile(path);
 }
 
-void handleClient(Socket sock, const string &address) {
+// Address of the player: only a reverse proxy on this computer may name another one than its own
+string clientAddress(const Request &req, const string &peer) {
+  in_addr ip;
+  return peer == "127.0.0.1" && inet_pton(AF_INET, req.forwarded_for.c_str(), &ip) == 1 ? req.forwarded_for : peer;
+}
+
+void handleClient(Socket sock, const string &peer) {
   try {
 #ifdef _WIN32
     const DWORD timeout = kSocketTimeout * 1000;
@@ -374,7 +393,7 @@ void handleClient(Socket sock, const string &address) {
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&timeout, sizeof(timeout));
     Request req;
     const string problem = readRequest(sock, req);
-    const Response r = problem.empty() ? handle(req, address) : error(problem);
+    const Response r = problem.empty() ? handle(req, clientAddress(req, peer)) : error(problem);
     const string header = "HTTP/1.0 " + r.status + "\r\nContent-Type: " + r.type + "\r\nContent-Length: " + to_string(r.body.size()) + "\r\n" + r.header + "Connection: close\r\n\r\n";
     if (sendAll(sock, req.method == "HEAD" ? header : header + r.body)) {
       // Wait for the client to close: closing with unread data could cut off the answer

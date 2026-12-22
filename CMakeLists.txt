@@ -4,10 +4,14 @@ project(ClonkPlanet)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-find_package(OpenGL REQUIRED)
-find_package(GLEW REQUIRED)
-find_package(glfw3 REQUIRED)
-find_package(Freetype REQUIRED)
+# OFF: only the servers (clonk_server, masterserver), they need zlib and nothing else
+option(CLONK_BUILD_GAME "Build the game and the launcher" ON)
+if(CLONK_BUILD_GAME)
+    find_package(OpenGL REQUIRED)
+    find_package(GLEW REQUIRED)
+    find_package(glfw3 REQUIRED)
+    find_package(Freetype REQUIRED)
+endif()
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -73,12 +77,30 @@ endif()
 # miniaudio loads the audio backends at runtime
 list(APPEND EXTRA_LIBS Threads::Threads ${CMAKE_DL_LIBS})
 
-add_executable(clonk ${SRC_FILES})
-target_link_libraries(clonk PRIVATE OpenGL::GL GLEW::GLEW glfw ZLIB::ZLIB ${FREETYPE_LIBRARIES} ${EXTRA_LIBS})
-add_dependencies(clonk planet_data_sync)
+if(CLONK_BUILD_GAME)
+    add_executable(clonk ${SRC_FILES})
+    target_link_libraries(clonk PRIVATE OpenGL::GL GLEW::GLEW glfw ZLIB::ZLIB ${FREETYPE_LIBRARIES} ${EXTRA_LIBS})
+    add_dependencies(clonk planet_data_sync)
+endif()
+
+# The dedicated server: the same engine without window, sound and input (engine/server/Server.cpp)
+set(SERVER_SRC_FILES ${SRC_FILES})
+list(FILTER SERVER_SRC_FILES EXCLUDE REGEX "/standard/src/(StdFont|StdKey|StdJoystick|DSoundX|MidiPlayer|MiniAudio)\\.cpp$")
+add_executable(clonk_server ${SERVER_SRC_FILES} engine/server/Server.cpp)
+target_compile_definitions(clonk_server PRIVATE CLONK_SERVER)
+target_link_libraries(clonk_server PRIVATE ZLIB::ZLIB Threads::Threads)
+if(WIN32)
+    target_link_libraries(clonk_server PRIVATE ws2_32 winmm)
+endif()
+add_dependencies(clonk_server planet_data_sync)
+
 if(MINGW)
     # Windows 7 API level: newer headers emit inline wrappers for Windows 10 only functions
-    target_compile_definitions(clonk PRIVATE _WIN32_WINNT=0x0601)
+    foreach(program IN ITEMS clonk clonk_server)
+        if(TARGET ${program})
+            target_compile_definitions(${program} PRIVATE _WIN32_WINNT=0x0601)
+        endif()
+    endforeach()
 endif()
 
 set(MS_LIBS "")
@@ -91,7 +113,8 @@ endif()
 add_executable(masterserver masterserver/masterserver.cpp)
 target_link_libraries(masterserver PRIVATE ${MS_LIBS})
 
-option(CLONK_BUILD_LAUNCHER "Build the launcher" ON)
+include(CMakeDependentOption)
+cmake_dependent_option(CLONK_BUILD_LAUNCHER "Build the launcher" ON CLONK_BUILD_GAME OFF)
 option(CLONK_BUILD_TESTS "Build the tests (they need the launcher)" OFF)
 if(CLONK_BUILD_LAUNCHER)
 
@@ -195,7 +218,10 @@ endif() # CLONK_BUILD_LAUNCHER
 # The same layout as in the build directory; the launcher and the engine write players,
 # savegames and scenarios into planet_data/.
 
-set(CLONK_PROGRAMS clonk masterserver)
+set(CLONK_PROGRAMS clonk_server masterserver)
+if(CLONK_BUILD_GAME)
+    list(APPEND CLONK_PROGRAMS clonk)
+endif()
 if(CLONK_BUILD_LAUNCHER)
     list(APPEND CLONK_PROGRAMS clonk_launcher)
 endif()

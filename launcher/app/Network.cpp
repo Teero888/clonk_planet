@@ -592,7 +592,7 @@ std::vector<std::string> Network::engineArgs() {
   // ExplorerDlg::OnStartClicked: " /Lobby" if Network.Active && Network.Lobby
   std::vector<std::string> args;
   if (launcher::cfgInt("Network\\Active", 0) != 0 && launcher::cfgInt("Network\\Lobby", 0) != 0)
-    args.push_back("/Lobby");
+    args.push_back("--lobby");
   return args;
 }
 

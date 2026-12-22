@@ -1,6 +1,10 @@
 #include <C4Include.h>
+#ifndef CLONK_SERVER
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#else // The server has the surfaces in memory only
+typedef unsigned int GLuint;
+#endif
 #include <vector>
 #include <iostream>
 #include <fstream>
@@ -25,6 +29,7 @@ struct CGLSurface {
 
 // Global instance
 CStdDDraw *lpDDraw = NULL;
+#ifndef CLONK_SERVER
 static GLFWwindow *g_window = NULL;
 // Position and size of the window to return to from full screen
 static struct {
@@ -36,8 +41,10 @@ static GLuint g_shaderProgramScreen = 0;
 static GLuint g_shaderProgramBlit = 0;
 static GLuint g_shaderProgramSolid = 0;
 static GLuint g_vao = 0, g_vbo = 0;
+#endif
 extern std::thread::id g_mainThreadId;
 
+#ifndef CLONK_SERVER
 extern "C" void *GetGLFWWindow() { return (void *)g_window; }
 
 static void DebugLog(const char *msg) {
@@ -182,6 +189,12 @@ static void SyncSurfaceCPU(CGLSurface *surf) {
   }
 }
 
+#else
+static void DebugLog(const char *msg) {}
+static void SyncSurfaceCPU(CGLSurface *surf) {}
+static const GLuint g_shaderProgramBlit = 0, g_shaderProgramSolid = 0;
+#endif
+
 // Blits are clipped on the back buffer and where the clipper has been applied to
 static bool HasClipper(CGLSurface *surf) { return surf->fClipped || (lpDDraw && surf == (CGLSurface *)lpDDraw->lpBack); }
 
@@ -190,6 +203,7 @@ static bool HasClipper(CGLSurface *surf) { return surf->fClipped || (lpDDraw && 
 // all players of a network game need the same landscape.
 static bool DrawInMemory(CGLSurface *surf) { return !surf->dirty_gpu || !surf->fbo; }
 
+#ifndef CLONK_SERVER
 static void DrawHardwareQuad(CGLSurface *src, CGLSurface *dst, int tx, int ty, int twdt, int thgt, int sx = 0, int sy = 0, int swdt = -1, int shgt = -1, bool useScissor = true, float angle = 0.0f,
                             bool fSrcColKey = true, GLuint program = 0, uint32_t color = 0) {
   if ((!src || !src->tex) && program != g_shaderProgramSolid)
@@ -307,6 +321,31 @@ static void DrawHardwareQuad(CGLSurface *src, CGLSurface *dst, int tx, int ty, i
   glDisable(GL_SCISSOR_TEST);
 }
 
+#else
+// Without a graphics card: a plain copy, neither stretched nor turned. That is all the game itself
+// needs (the solid masks of the objects), everything else is for the picture only.
+static void DrawHardwareQuad(CGLSurface *src, CGLSurface *dst, int tx, int ty, int twdt, int thgt, int sx, int sy, int swdt, int shgt, bool useScissor, float angle, bool fSrcColKey, GLuint program = 0,
+                            uint32_t color = 0) {
+  if (!src || !dst || twdt != swdt || thgt != shgt || angle != 0.0f)
+    return;
+  int x1 = 0, y1 = 0, x2 = dst->w - 1, y2 = dst->h - 1;
+  if (useScissor && lpDDraw) {
+    x1 = std::max(x1, lpDDraw->ClipX1);
+    y1 = std::max(y1, lpDDraw->ClipY1);
+    x2 = std::min(x2, lpDDraw->ClipX2);
+    y2 = std::min(y2, lpDDraw->ClipY2);
+  }
+  for (int y = std::max(ty, y1); y <= std::min(ty + thgt - 1, y2); y++)
+    for (int x = std::max(tx, x1); x <= std::min(tx + twdt - 1, x2); x++) {
+      // Outside of the source: its edge, as on the graphics card (GL_CLAMP_TO_EDGE)
+      const int fx = std::min(std::max(sx + x - tx, 0), src->w - 1), fy = std::min(std::max(sy + y - ty, 0), src->h - 1);
+      const uint8_t c = src->bits[fy * src->pitch + fx];
+      if (!fSrcColKey || !src->useColorKey || c != src->ColorKey)
+        dst->bits[y * dst->pitch + x] = c;
+    }
+}
+#endif
+
 CStdDDraw::CStdDDraw() {
   lpPrimary = NULL;
   lpBack = NULL;
@@ -338,11 +377,13 @@ void CStdDDraw::Clear() {
   if (std::this_thread::get_id() != g_mainThreadId)
     return;
   DebugLog("DDraw Clear");
+#ifndef CLONK_SERVER
   if (g_window) {
     glfwDestroyWindow(g_window);
     g_window = NULL;
   }
   glfwTerminate();
+#endif
 }
 
 BOOL CStdDDraw::Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUsePageLock) {
@@ -354,6 +395,7 @@ BOOL CStdDDraw::Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUse
   if (iResY <= 0 || iResY > 4096)
     iResY = 480;
 
+#ifndef CLONK_SERVER
   glfwSetErrorCallback(glfwErrorCallback);
 
   if (!glfwInit())
@@ -429,6 +471,7 @@ BOOL CStdDDraw::Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUse
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   glBindVertexArray(0);
 
+#endif
   lpPrimary = CreateSurface(iResX, iResY);
   lpBack = CreateSurface(iResX, iResY);
 
@@ -436,6 +479,7 @@ BOOL CStdDDraw::Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUse
   return TRUE;
 }
 
+#ifndef CLONK_SERVER
 BOOL CStdDDraw::PageFlip() {
   if (std::this_thread::get_id() != g_mainThreadId)
     return FALSE;
@@ -514,6 +558,12 @@ BOOL CStdDDraw::SetPrimaryPaletteQuad(BYTE *pBuf) {
   return TRUE;
 }
 
+#else
+BOOL CStdDDraw::PageFlip() { return TRUE; }
+BOOL CStdDDraw::SetPrimaryPalette(BYTE *pBuf) { return TRUE; }
+BOOL CStdDDraw::SetPrimaryPaletteQuad(BYTE *pBuf) { return TRUE; }
+#endif
+
 BOOL CStdDDraw::AttachPrimaryPalette(SURFACE sfcSurface) { return TRUE; }
 BOOL CStdDDraw::GetPrimaryClipper(int &rX1, int &rY1, int &rX2, int &rY2) {
   rX1 = ClipX1;
@@ -590,12 +640,15 @@ BOOL CStdDDraw::WipeSurface(SURFACE sfcSurface) {
   if (!sfcSurface)
     return FALSE;
   CGLSurface *s = (CGLSurface *)sfcSurface;
+#ifndef CLONK_SERVER
   if (s->fbo && std::this_thread::get_id() == g_mainThreadId) {
     glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
     GLuint clearIdx = 0;
     glClearBufferuiv(GL_COLOR, 0, &clearIdx);
     s->dirty_gpu = true;
-  } else {
+  } else
+#endif
+  {
     memset(s->bits, 0, s->pitch * s->h);
     s->dirty_cpu = true;
   }
@@ -622,10 +675,12 @@ void CStdDDraw::DestroySurface(SURFACE sfcSurface) {
   if (!sfcSurface)
     return;
   CGLSurface *s = (CGLSurface *)sfcSurface;
+#ifndef CLONK_SERVER
   if (std::this_thread::get_id() == g_mainThreadId) {
     if (s->tex) glDeleteTextures(1, &s->tex);
     if (s->fbo) glDeleteFramebuffers(1, &s->fbo);
   }
+#endif
   if (s->bits)
     delete[] s->bits;
   delete s;
@@ -646,6 +701,7 @@ SURFACE CStdDDraw::CreateSurface(int iWdt, int iHgt) {
   s->useColorKey = true;
   s->fClipped = false;
 
+#ifndef CLONK_SERVER
   if (std::this_thread::get_id() == g_mainThreadId && g_window) {
     glGenTextures(1, &s->tex);
     glBindTexture(GL_TEXTURE_2D, s->tex);
@@ -664,6 +720,10 @@ SURFACE CStdDDraw::CreateSurface(int iWdt, int iHgt) {
     s->tex = 0;
     s->fbo = 0;
   }
+#else
+  s->tex = 0;
+  s->fbo = 0;
+#endif
   s->dirty_cpu = false;
   s->dirty_gpu = false;
   return (SURFACE)s;
@@ -1140,6 +1200,7 @@ BOOL CStdDDraw::CreatePrimaryPalette(SURFACE sfcAttachTo) { return TRUE; }
 BOOL CStdDDraw::CreatePrimaryClipper() { return TRUE; }
 BOOL CStdDDraw::CreatePrimarySurfaces(BOOL fFlipAttach) { return TRUE; }
 BOOL CStdDDraw::Error(const char *szMsg) { return FALSE; }
+#ifndef CLONK_SERVER
 BOOL CStdDDraw::SetDisplayMode(int iResX, int iResY, int iColorDepth) {
   if (std::this_thread::get_id() != g_mainThreadId)
     return FALSE;
@@ -1200,6 +1261,12 @@ BOOL CStdDDraw::SetFullscreen(BOOL fFullscreen) {
   }
   return TRUE;
 }
+
+#else
+BOOL CStdDDraw::SetDisplayMode(int iResX, int iResY, int iColorDepth) { return TRUE; }
+BOOL CStdDDraw::IsFullscreen() { return FALSE; }
+BOOL CStdDDraw::SetFullscreen(BOOL fFullscreen) { return FALSE; }
+#endif
 
 BOOL CStdDDraw::CreateDirectDraw() { return TRUE; }
 int CStdDDraw::SfcCall(HRESULT ddrval) { return 0; }

@@ -233,13 +233,13 @@ BOOL C4Game::Init(const char *szCmdLine) {
   // Loader screen
   char szParentfolder[_MAX_PATH + 1];
   GetParentPath(ScenarioFilename, szParentfolder, _MAX_PATH);
-  if (Application.Fullscreen)
+  if (Application.Fullscreen && !fDedicatedServer)
     if (!GraphicsSystem.InitLoaderScreen(ScenarioFilename))
       if (!GraphicsSystem.InitLoaderScreen(szParentfolder))
         GraphicsSystem.InitLoaderScreen(Config.AtExePath(C4CFN_Graphics));
 
   // Startup message board
-  if (Application.Fullscreen)
+  if (Application.Fullscreen && !fDedicatedServer)
     if (Config.Graphics.ShowStartupMessages || Config.Network.Active) {
       C4Facet cgo;
       cgo.Set(Engine.DDraw.lpBack, 0, 0, Config.Graphics.ResX, Config.Graphics.ResY);
@@ -286,7 +286,7 @@ BOOL C4Game::Init(const char *szCmdLine) {
   GraphicsSystem.SetDarkColorTable();
 
   // Message board
-  if (Application.Fullscreen) {
+  if (Application.Fullscreen && !fDedicatedServer) {
     C4Facet cgo;
     cgo.Set(Engine.DDraw.lpBack, 0, Config.Graphics.ResY - Engine.DDraw.TextHeight(), Config.Graphics.ResX, Engine.DDraw.TextHeight());
     GraphicsSystem.MessageBoard.Init(C4LogBuf + SLen(C4LogBuf), cgo, FALSE);
@@ -450,6 +450,9 @@ BOOL C4Game::Execute() // Returns true if the game is over
   const int iLastFrame = FrameCounter;
   const BOOL fGameOver = ExecuteFrame();
 
+  if (fDedicatedServer)
+    return fGameOver;
+
   // Graphics: right after the frame, so that the player sees it without delay
   if (FrameCounter != iLastFrame) {
     fFrameLate = FALSE;
@@ -476,6 +479,9 @@ BOOL C4Game::Execute() // Returns true if the game is over
 // Is it time for the next frame, or will it be within the given time?
 BOOL C4Game::FrameDue(int iMsecs) { return GameGo || (int)(NextFrameTime - time_msecs()) <= iMsecs; }
 
+// The server's game stands still until somebody joins. Without players it would be over after 35 frames
+BOOL C4Game::WaitingForPlayers() { return fDedicatedServer && !FrameCounter && !Network.GetClientCount() && !Players.GetCount(); }
+
 BOOL C4Game::ExecuteFrame() {
 
   // Control / Network
@@ -490,6 +496,13 @@ BOOL C4Game::ExecuteFrame() {
   // Speed control
   if (!GameGo)
     return FALSE;
+
+  // Nobody there: only the control goes on (it lets the players in)
+  if (WaitingForPlayers()) {
+    GameGo = FALSE;
+    DoControl = TRUE;
+    return FALSE;
+  }
 
   // Ticks
   Ticks();
@@ -1558,6 +1571,11 @@ BOOL C4Game::Decompile(char **ppOutput, int *ipSize) {
     sprintf(OSTR, "Player%i=%s%s", iPlrIndex, szPlayerFilename, LineFeed);
     SAppend(OSTR, *ppOutput);
   }
+  // Server without players: the original game does not load an empty list, but it skips empty entries
+  if (fDedicatedServer && !Players.First) {
+    sprintf(OSTR, "Player1=;%s", LineFeed);
+    SAppend(OSTR, *ppOutput);
+  }
 
   // DefinitionFiles (now not needed anymore since def specs are also stored in
   // scenario core)
@@ -1882,8 +1900,8 @@ BOOL C4Game::RecreatePlayerFiles() {
 
 BOOL C4Game::SaveGameTitle(C4Group &hGroup) {
 
-  // Game not running
-  if (!FrameCounter) {
+  // Game not running (or without a picture)
+  if (!FrameCounter || fDedicatedServer) {
     BYTE *bpBytes;
     int iSize;
     if (ScenarioFile.LoadEntry(C4CFN_ScenarioTitle, &bpBytes, &iSize))
@@ -2413,7 +2431,7 @@ BOOL C4Game::InitPlayers() {
   // Check valid participating player numbers (host/single only)
   if (!Network.Active || (Network.Host && !fLobby)) {
     // No players in fullscreen
-    if (Players.GetCount() == 0)
+    if (Players.GetCount() == 0 && !fDedicatedServer)
       if (Application.Fullscreen) {
         sprintf(OSTR, "%s", LoadResStr(IDS_CNS_NOFULLSCREENPLRS));
         Log(OSTR);
@@ -2713,9 +2731,10 @@ void C4Game::ParseCommandLine(const char *szCmdLine) {
     args.push_back(current);
   }
 
-  for (const auto &arg : args) {
+  // Options begin with --; the spelling of the original (/Lobby, /Join:address) works as well
+  for (size_t i = 0; i < args.size(); i++) {
     char szParameter[_MAX_PATH + 1];
-    SCopy(arg.c_str(), szParameter, _MAX_PATH);
+    SCopy(args[i].c_str(), szParameter, _MAX_PATH);
     // Scenario file / folder
     if (SEqualNoCase(GetExtension(szParameter), "c4s") || SEqualNoCase(GetExtension(szParameter), "c4f")) {
       SCopy(szParameter, ScenarioFilename, _MAX_PATH);
@@ -2732,20 +2751,26 @@ void C4Game::ParseCommandLine(const char *szCmdLine) {
       SAddModule(DefinitionFilenames, szParameter);
       continue;
     }
-    // Headless mode
-    if (SSearchNoCase(szParameter, "/Headless") || SSearchNoCase(szParameter, "--headless")) {
+    // Hidden window
+    if (SEqualNoCase(szParameter, "--headless") || SEqualNoCase(szParameter, "/Headless")) {
       setenv("CLONK_TEST_HEADLESS", "1", 1);
       continue;
     }
     // Lobby
-    if (SSearchNoCase(szParameter, "/Lobby")) {
+    if (SEqualNoCase(szParameter, "--lobby") || SEqualNoCase(szParameter, "/Lobby")) {
       Config.Network.Active = TRUE;
       fLobby = TRUE;
       continue;
     }
-    // Direct join
-    const char *szAddress;
-    if (szAddress = SSearchNoCase(szParameter, "/Join:")) {
+    // Direct join: --join=address or --join address
+    const char *szAddress = NULL;
+    if (SEqualNoCase(szParameter, "--join") && i + 1 < args.size())
+      szAddress = args[++i].c_str();
+    else if (SEqualNoCase(szParameter, "--join=", 7))
+      szAddress = szParameter + 7;
+    else if (SEqualNoCase(szParameter, "/Join:", 6))
+      szAddress = szParameter + 6;
+    if (szAddress) {
       Config.Network.Active = TRUE;
       SCopy(szAddress, DirectJoinAddress, _MAX_PATH);
       continue;
@@ -2759,6 +2784,16 @@ void C4Game::ParseCommandLine(const char *szCmdLine) {
       Config.Network.Active = TRUE;
       continue;
     }
+  }
+
+  // The server is a host without players
+  if (fDedicatedServer) {
+    Config.Network.Active = TRUE;
+    Config.Network.NoRuntimeJoin = FALSE; // every player joins the running game
+    Config.Sound.RXSound = Config.Sound.RXMusic = FALSE;
+    Config.Graphics.VideoModule = FALSE;
+    PlayerFilenames[0] = DirectJoinAddress[0] = 0;
+    fLobby = FALSE;
   }
 
   // Determine startup player count
@@ -2901,8 +2936,8 @@ BOOL C4Game::LocalFileMatch(const char *szFilename, int iCreation) {
 }
 
 BOOL C4Game::RequestJoin(C4Stream *pStream) {
-  // Lobby join: handle immediately
-  if (Network.Lobby) {
+  // Lobby join: handle immediately. The server does not let anybody into a round that is over
+  if (Network.Lobby || (fDedicatedServer && GameOver)) {
     Network.HandleJoin(pStream);
   }
   // Runtime join: add to control queue

@@ -48,4 +48,7 @@ public:
   void Default();
   void Clear();
   BOOL Init();
+
+protected:
+  BOOL LoadPalette();
 };

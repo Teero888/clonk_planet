@@ -309,7 +309,7 @@ void C4Object::RecheckSolidMask() {
     if (!(cSolidMask = CreateSurface(SolidMask.Wdt, SolidMask.Hgt)))
       return;
     Engine.DDraw.WipeSurface(cSolidMask);
-    Engine.DDraw.Blit(Def->Bitmap[Color], SolidMask.x, SolidMask.y, SolidMask.Wdt, SolidMask.Hgt, cSolidMask, 0, 0, SolidMask.Wdt, SolidMask.Hgt);
+    Engine.DDraw.Blit(Def->Bitmap[fDedicatedServer ? 0 : Color], SolidMask.x, SolidMask.y, SolidMask.Wdt, SolidMask.Hgt, cSolidMask, 0, 0, SolidMask.Wdt, SolidMask.Hgt);
     // Solid mask target x/y is relative to def bitmap top-left, not object
     // center.
   }
@@ -437,6 +437,10 @@ void C4Object::UpdateFace() {
   // Null defaults
   BaseFace.Default();
   TopFace.Default();
+
+  // The rest is for the picture only
+  if (fDedicatedServer)
+    return;
 
   // Object complete
   if (Con >= FullCon) {

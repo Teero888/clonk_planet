@@ -4,9 +4,11 @@
 
 #include <C4Include.h>
 #include <thread>
+#ifndef CLONK_SERVER
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <StdKey.h>
+#endif
 
 C4Application::C4Application() {
   hInstance = NULL;
@@ -17,7 +19,8 @@ C4Application::C4Application() {
 
 C4Application::~C4Application() {
   Config.General.Definitions[0] = 0;
-  Config.Save();
+  if (!fDedicatedServer) // changes some settings for itself only
+    Config.Save();
   CloseLog(Config.AtLogPath(C4CFN_Log));
 }
 
@@ -96,7 +99,11 @@ void C4Application::Clear() { Engine.Clear(); }
 void C4Application::Execute() {
   // Drive engine flags on Linux
   static uint32_t lastTick = 0;
+#ifdef CLONK_SERVER
+  uint32_t now = time_msecs();
+#else
   uint32_t now = glfwGetTime() * 1000;
+#endif
   if (now - lastTick >= CRITICAL_MSEC) // ~35 FPS
   {
     Game.GameGo = TRUE;
@@ -104,7 +111,7 @@ void C4Application::Execute() {
     Game.NextFrameTime = time_msecs() + CRITICAL_MSEC;
     lastTick = now;
   } else {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::this_thread::sleep_for(std::chrono::milliseconds(Game.WaitingForPlayers() ? 20 : 1));
   }
 
   // Game time (the SEC1_TIMER of the original)
@@ -133,6 +140,7 @@ BOOL C4Application::ProcessCallback(const char *szMessage, int iProcess) {
   return TRUE;
 }
 
+#ifndef CLONK_SERVER
 // Forward declare internal window handle from StdDDraw.cpp
 extern "C" void *GetGLFWWindow();
 
@@ -307,7 +315,14 @@ static void glfw_cursor_pos_callback(GLFWwindow *window, double xpos, double ypo
   Game.GraphicsSystem.MouseMove(C4MC_Button_None, (int)xpos, (int)ypos, flags);
 }
 
+#endif
 int C4Application::HandleMessage() {
+#ifdef CLONK_SERVER
+  if (ServerQuit()) {
+    FullScreen.Clear();
+    return 2;
+  }
+#else
   GLFWwindow *window = (GLFWwindow *)GetGLFWWindow();
   if (window) {
     if (glfwWindowShouldClose(window)) {
@@ -325,6 +340,7 @@ int C4Application::HandleMessage() {
     }
   }
   glfwPollEvents();
+#endif
 
   // Process our message queue
   MSG msg;

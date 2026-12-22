@@ -206,6 +206,7 @@ inline void PostQuitMessage(int nExitCode) { exit(nExitCode); }
 extern "C" int CompatGetExePath(char *buf, int size);
 extern "C" int CompatIsReadablePtr(const void *ptr);
 extern "C" void CompatTimerResolution(int on);
+extern "C" void CompatStopThread(void *handle);
 inline int setenv(const char *name, const char *value, int overwrite) { return _putenv_s(name, value); }
 inline BOOL GetModuleFileName(HMODULE hModule, LPSTR lpFilename, DWORD nSize) { return CompatGetExePath(lpFilename, (int)nSize) > 0; }
 inline BOOL SetCurrentDirectory(LPCSTR lpPathName) { return chdir(lpPathName) == 0; }

@@ -95,7 +95,7 @@ public:
   // Network part of the start checks (ExplorerDlg 0x4152c0) for a reference: 0 if it may be
   // joined, else the string id of the message to show (51134, 51135, 51119)
   static int joinCheck(const NetReference &ref, bool developer_mode);
-  // Extra engine arguments of a network start (OnStartClicked): "/Lobby" if Network\Active and
+  // Extra engine arguments of a network start (OnStartClicked): "--lobby" if Network\Active and
   // Network\Lobby
   static std::vector<std::string> engineArgs();
 

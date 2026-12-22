@@ -101,10 +101,18 @@ BOOL C4NetworkClientList::GetNetReady(C4Packet &rControl) // Nonblocking
       if (pClient->GetNetReady(ClientControl)) {
         rControl.AddData(ClientControl.Data, ClientControl.Size);
         pClient->NetReady = TRUE; // (double to Client::GetNetReady)
+        pClient->WaitTime = 0;
       }
       // Client not ready yet
       else {
         fAllReady = FALSE;
+        // Nobody at the server could remove a client that does not answer any more
+        if (fDedicatedServer) {
+          if (!pClient->WaitTime)
+            pClient->WaitTime = time_msecs() | 1;
+          else if ((int)(time_msecs() - pClient->WaitTime) > C4NET_ServerTimeout * 1000)
+            pClient->Deactivate();
+        }
       }
     }
 
@@ -122,6 +130,23 @@ BOOL C4NetworkClientList::SendNetGo(C4Packet &rControl) // Blocking
   for (C4NetworkClient *pClient = First; pClient; pClient = pClient->Next)
     pClient->SendNetGo(rControl);
   return TRUE;
+}
+
+// Server, after the round: is anybody still there? The clients only send their last control
+BOOL C4NetworkClientList::CheckConnections() {
+  C4Packet ClientControl;
+  BOOL fAny = FALSE;
+  for (C4NetworkClient *pClient = First; pClient; pClient = pClient->Next) {
+    if (pClient->Active && pClient->pControlStream->Readable()) {
+      if (pClient->NetReady)
+        pClient->Deactivate();
+      else
+        pClient->GetNetReady(ClientControl);
+    }
+    if (pClient->Active)
+      fAny = TRUE;
+  }
+  return fAny;
 }
 
 void C4NetworkClientList::RemoveDeactivated() {
@@ -168,6 +193,7 @@ void C4NetworkClient::Default() {
   OutOfSync = FALSE;
   Deactivated = FALSE;
   NetReadyTime = 0;
+  WaitTime = 0;
   AnswerTimeEighth = CRITICAL_MSEC * 8;
 }
 
@@ -199,12 +225,15 @@ BOOL C4NetworkClient::HandleJoin(int iNumber, C4Stream *pStream, BOOL fRuntimeJo
   Number = iNumber;
   pControlStream = pStream;
 
+  if (fDedicatedServer)
+    pControlStream->SetTimeout(C4NET_ServerTimeout);
+
   // Set peer names
   SCopy(pControlStream->GetPeerName(), Name, C4MaxTitle);
   SCopy(pControlStream->GetPeerAddress(), Address, C4MaxTitle);
 
   // Block runtime join
-  if (fRuntimeJoin && Config.Network.NoRuntimeJoin) {
+  if (fRuntimeJoin && (Config.Network.NoRuntimeJoin || (fDedicatedServer && Game.GameOver))) {
     // Denial message
     sprintf(OSTR, LoadResStr(IDS_NET_NORUNTIMEJOIN), pControlStream->GetPeerName());
     Log(OSTR);
@@ -527,7 +556,11 @@ BOOL C4NetworkClient::GetJoinReady() // and SendJoinGo and Activate
   sprintf(OSTR, LoadResStr(IDS_NET_WAITFORJOIN), pControlStream->GetPeerName());
   Log(OSTR);
   Game.GraphicsSystem.MessageBoard.EnsureLastMessage();
+  const DWORD dwWaitStart = time_msecs();
   while (pControlStream && !pControlStream->Readable()) {
+    // The server does not let the others wait forever
+    if (fDedicatedServer && (int)(time_msecs() - dwWaitStart) > C4NET_ServerJoinTimeout * 1000)
+      return FALSE;
     if (Application.HandleMessage() == 2)
       return FALSE;
     if (Application.Fullscreen) {

@@ -31,4 +31,10 @@ extern "C" void CompatTimerResolution(int on) {
     timeEndPeriod(1);
 }
 
+// pthread_cancel does not get a thread out of a waiting call such as accept
+extern "C" void CompatStopThread(void *handle) {
+  TerminateThread((HANDLE)handle, 0);
+  WaitForSingleObject((HANDLE)handle, INFINITE);
+}
+
 #endif

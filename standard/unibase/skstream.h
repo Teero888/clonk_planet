@@ -86,6 +86,7 @@ public:
 	int is_open( void ) const ;
 	void attach( SOCKET = 0 );
 	void set_nonblocking();
+	void set_timeout(int seconds); // for sending and receiving
 	SOCKET getsocket() const;
 
 	char *getpeername( char *, int ) const ;

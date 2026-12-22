@@ -4,6 +4,10 @@
 
 const int C4NET_NoClient = -1, C4NET_AtServer = 0, C4NET_FirstClientNo = 1;
 
+// Dedicated server: how long the others wait for a client that says hello, does not answer or loads the
+// game (s)
+const int C4NET_ServerHelloTimeout = 5, C4NET_ServerTimeout = 30, C4NET_ServerJoinTimeout = 60;
+
 class C4NetworkClient {
   friend C4Network;
   friend C4NetworkClientList;
@@ -28,6 +32,7 @@ protected:
   C4Stream *pInputStream;
   C4NetworkClient *Next;
   DWORD NetReadyTime;  // Client side: when the input was sent (time_msecs)
+  DWORD WaitTime;      // Server: since when the client has not answered (0: it has)
   int AnswerTimeEighth; // and how long the host took to answer lately (1/8 ms)
 
 public:
@@ -70,6 +75,7 @@ public:
   int GetInput(C4Packet &rInput);
   void Draw(C4Facet &cgo);
   void RemoveDeactivated();
+  BOOL CheckConnections();
   void Clear();
   void Default();
   int GetCount();

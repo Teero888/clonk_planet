@@ -55,16 +55,31 @@ cmake --build build
   `./build/clonk_launcher`
 
 * Host a lobby:
-  `./build/clonk "Knights.c4f/Dunkelfels.c4s" "Knights.c4d" "Objects.c4d" /Lobby`
+  `./build/clonk "Knights.c4f/Dunkelfels.c4s" "Knights.c4d" "Objects.c4d" --lobby`
 
 * Join a server:
-  `./build/clonk "Joki.c4p" "/Join:127.0.0.1"`
+  `./build/clonk "Joki.c4p" --join=127.0.0.1`
+
+  The spelling of the original (`/Lobby`, `/Join:127.0.0.1`) works as well.
+
 * Note on Port Forwarding:
   If hosting a game behind a router, you must forward these ports to the host machine:
   - Port 11111 (TCP) - Control connection
   - Port 11112 (TCP) - Input connection
 
   Network games work together with the original Clonk Planet 4.65: either side can host.
+
+* Run a dedicated server:
+  `./build/clonk_server "Easy.c4f/Goldmine.c4s" "Objects.c4d"`
+
+  Players join it like any other game, also with the original Clonk Planet 4.65. The round stands still
+  until the first player joins, ends when the last one leaves, and then starts again from the beginning.
+
+  It uses the ports above and the same `clonk.ini` as the game: `LocalName` is the name of the server,
+  and with `MasterServerSignUp=1` it is in the list of the master server. For its own settings, start it
+  with `CLONK_CONFIG=server.ini`.
+
+  To build only the two servers (needs nothing but zlib): `cmake -B build -S . -DCLONK_BUILD_GAME=OFF`
 
 * Run a master server (the list of open network games; the original one at www.clonk.de is gone):
   `./build/masterserver`

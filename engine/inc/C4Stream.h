@@ -10,6 +10,7 @@ const int C4STRM_Server = 0, C4STRM_Client = 1, C4STRM_Listener = 2;
 const int C4PORT_Control = 11111, C4PORT_Input = 11112;
 
 const int C4STRM_MaxRecovery = 20;
+const int C4STRM_MaxPacket = 64 * 1024 * 1024; // The size comes from the other computer
 
 class skstream;
 
@@ -47,6 +48,7 @@ public:
   int ReceivePacket(int iType, C4Packet &rPacket);
   int Connect(const char *szName, int iRole, const char *szAddress = NULL, C4Stream **ppAccept = NULL, int iPort = C4PORT_Control);
   void SetNonblocking();
+  void SetTimeout(int iSeconds);
   int PutPacket(C4Packet &rPacket, void (*fnPrcs)(int) = NULL);
   int GetPacket(C4Packet &rPacket);
   int GetPort();

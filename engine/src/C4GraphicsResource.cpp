@@ -69,14 +69,16 @@ void C4GraphicsResource::Clear() {
 }
 
 BOOL C4GraphicsResource::Init() {
-  int cnt;
-
   // Open file
   if (!File.Open(Config.AtExePath(C4CFN_Graphics))) {
     sprintf(OSTR, LoadResStr(IDS_PRC_NOGFXFILE), C4CFN_Graphics, File.GetError());
     Log(OSTR);
     return FALSE;
   }
+
+  // Server: only the colors, they are part of the landscape that is sent to the players
+  if (fDedicatedServer)
+    return LoadPalette();
 
   // Resource
   if (!sfcGfxResource.Load(File, "Resource.bmp"))
@@ -130,6 +132,11 @@ BOOL C4GraphicsResource::Init() {
   if (!fctFogOfWar.Load(File, "FogOfWar"))
     return FALSE;
 
+  return LoadPalette();
+}
+
+BOOL C4GraphicsResource::LoadPalette() {
+  int cnt;
   // Game palette
   if (!File.AccessEntry("C4.pal") || (!File.Read(GamePalette, 256 * 3)))
     return FALSE;

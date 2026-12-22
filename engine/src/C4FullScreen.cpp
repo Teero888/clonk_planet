@@ -1,6 +1,4 @@
 #include <C4Include.h>
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
 
 C4FullScreen::C4FullScreen() { Default(); }
 
@@ -42,6 +40,18 @@ void C4FullScreen::Default() {
 }
 
 void C4FullScreen::Execute() {
+  // Server: the round is over when all players have left the evaluation, after a while at the latest
+  if (fDedicatedServer) {
+    Game.Execute();
+    if (Game.GameOver) {
+      static const DWORD dwGameOverTime = time_msecs();
+      Game.Halt = TRUE;
+      if (!Game.Network.CheckConnections() || time_msecs() - dwGameOverTime > 20000)
+        Clear();
+    }
+    return;
+  }
+
   // Ensure viewport exists
   ViewportCheck();
 
@@ -82,7 +92,7 @@ BOOL C4FullScreen::RegisterWindowClass(HINSTANCE hInst) { return TRUE; }
 
 BOOL C4FullScreen::ViewportCheck() {
   // Not active
-  if (!Active)
+  if (!Active || fDedicatedServer)
     return FALSE;
   // Check viewports
   switch (Game.GraphicsSystem.GetViewportCount()) {

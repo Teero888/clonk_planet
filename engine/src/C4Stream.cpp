@@ -107,6 +107,8 @@ int C4Stream::Connect(const char *szName, int iRole, const char *szAddress, C4St
       return C4STRM_NoListen;
     // Create accepted stream
     *ppAccept = new C4Stream(pNewStream);
+    if (fDedicatedServer)
+      (*ppAccept)->SetTimeout(C4NET_ServerHelloTimeout);
     SCopy(szName, (*ppAccept)->LocalName, 256);
     // Accepted stream: Receive the client's name
     if ((*ppAccept)->ReceivePacket(C4PK_MyName, Packet) != C4STRM_Ok)
@@ -128,6 +130,8 @@ int C4Stream::Connect(const char *szName, int iRole, const char *szAddress, C4St
 }
 
 void C4Stream::SetNonblocking() { pStream->set_nonblocking(); }
+
+void C4Stream::SetTimeout(int iSeconds) { pStream->set_timeout(iSeconds); }
 
 const char *C4Stream::GetPeerAddress() { return pStream->getpeername(PeerAddress, 256); }
 
@@ -166,6 +170,8 @@ int C4Stream::GetPacket(C4Packet &rPacket) {
     if (!CrapRecovery(rPacket))
       return C4STRM_NoPacket;
   // Get data
+  if (rPacket.Size < 0 || rPacket.Size > C4STRM_MaxPacket)
+    return C4STRM_DataError;
   if (rPacket.Size) {
     if (!(rPacket.Data = new BYTE[rPacket.Size + 1]))
       return C4STRM_NoMemory;

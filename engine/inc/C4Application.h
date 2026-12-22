@@ -2,6 +2,15 @@
 
 /* Main class to initialize configuration and execute the game */
 
+// The dedicated server (clonk_server): no window, no sound and no player of its own
+#ifdef CLONK_SERVER
+const bool fDedicatedServer = true;
+#else
+const bool fDedicatedServer = false;
+#endif
+BOOL ServerQuit();
+int ServerMain(int argc, char **argv, int (*fnRound)());
+
 class C4Application {
 public:
   C4Application();

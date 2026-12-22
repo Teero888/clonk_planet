@@ -17,20 +17,11 @@ C4ConfigShareware Config;
 C4Config Config;
 #endif
 
-int main(int argc, char **argv) {
+static std::string cmdLine;
+
+static int RunGame() {
   HINSTANCE hInst = 0;
   int nCmdShow = 1;
-  std::string cmdLine;
-  for (int i = 1; i < argc; i++) {
-    if (i > 1)
-      cmdLine += " ";
-    std::string arg = argv[i];
-    if (arg.find(' ') != std::string::npos && arg.find('"') == std::string::npos) {
-      cmdLine += "\"" + arg + "\"";
-    } else {
-      cmdLine += arg;
-    }
-  }
 
   // Init application
   if (!Application.Init(hInst, nCmdShow, (char *)cmdLine.c_str()))
@@ -47,4 +38,23 @@ int main(int argc, char **argv) {
   if (!Game.GameOver)
     return C4XRV_Aborted;
   return C4XRV_Completed;
+}
+
+int main(int argc, char **argv) {
+  for (int i = 1; i < argc; i++) {
+    if (i > 1)
+      cmdLine += " ";
+    std::string arg = argv[i];
+    if (arg.find(' ') != std::string::npos && arg.find('"') == std::string::npos) {
+      cmdLine += "\"" + arg + "\"";
+    } else {
+      cmdLine += arg;
+    }
+  }
+
+#ifdef CLONK_SERVER
+  return ServerMain(argc, argv, &RunGame);
+#else
+  return RunGame();
+#endif
 }

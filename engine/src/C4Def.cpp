@@ -429,7 +429,7 @@ BOOL C4Def::Load(C4Group &hGroup, DWORD dwLoadWhat, const char *szLanguage, C4So
   // Bitmap post-load settings
   if (Bitmap[0]) {
     // Create owner color bitmaps
-    if (ColorByOwner) {
+    if (ColorByOwner && !fDedicatedServer) {
       // Create additionmal bitmaps
       for (cnt = 1; cnt < C4MaxColor; cnt++)
         if (!(Bitmap[cnt] = DuplicateSurface(Bitmap[0])))

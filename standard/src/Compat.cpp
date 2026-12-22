@@ -148,7 +148,11 @@ void Sleep(DWORD dwMilliseconds) {
 BOOL TerminateThread(HANDLE hThread, DWORD dwExitCode) {
   if (!hThread) return FALSE;
   C4ThreadState *state = (C4ThreadState *)hThread;
+#ifdef _WIN32
+  CompatStopThread(pthread_gethandle(state->thread));
+#else
   pthread_cancel(state->thread);
+#endif
   pthread_join(state->thread, NULL);
   delete state;
   return TRUE;
@@ -175,6 +179,9 @@ HANDLE CreateThread(void *lpThreadAttributes, DWORD dwStackSize, DWORD(WINAPI *l
 
 static std::deque<MSG> g_msgQueue;
 static std::mutex g_msgMutex;
+
+// The queue has its own copies of texts: the sender does not wait and may overwrite or free them
+static bool IsTextMessage(UINT Msg) { return Msg == WM_USER_LOG || Msg == WM_USER_NETLOG || Msg == WM_USER_CREATEREFERENCE; }
 
 BOOL PeekMessage(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg) {
   std::lock_guard<std::mutex> lock(g_msgMutex);
@@ -219,6 +226,8 @@ LRESULT DispatchMessage(const MSG *lpMsg) {
       NetLog((const char*)lpMsg->lParam);
       break;
   }
+  if (IsTextMessage(lpMsg->message))
+    free((void *)lpMsg->lParam);
   return 0;
 }
 
@@ -231,12 +240,14 @@ BOOL PostMessage(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam) {
   msg.message = Msg;
   msg.wParam = wParam;
   msg.lParam = lParam;
+  if (IsTextMessage(Msg) && lParam)
+    msg.lParam = (LPARAM)strdup((const char *)lParam);
   g_msgQueue.push_back(msg);
   return TRUE;
 }
 
 LRESULT SendMessage(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam) {
-  // Simple synchronous-like SendMessage for now
+  // Does not wait until the message has been handled as in Windows
   PostMessage(hWnd, Msg, wParam, lParam);
   return 0;
 }

@@ -410,6 +410,8 @@ BOOL C4Network::FinalInit() {
 
 int C4Network::GetClientCount() { return Clients.GetCount(); }
 
+BOOL C4Network::CheckConnections() { return Clients.CheckConnections(); }
+
 BOOL C4Network::DeactivateClient(int iClient) {
   // Get client
   C4NetworkClient *pClient;
