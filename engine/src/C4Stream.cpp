@@ -303,7 +303,11 @@ int C4Stream::ReceiveFile(char *sPath, int iType) {
     return iResult;
   if (sPath[0])
     AppendBackslash(sPath);
-  SAppend((const char *)Packet.Data, sPath);
+  // Only the name: the other computer must not choose the folder
+  const char *szName = Packet.Data ? GetFilename((const char *)Packet.Data) : "";
+  if (!szName[0] || SEqual(szName, ".") || SEqual(szName, "..") || SLen(sPath) + SLen(szName) > _MAX_PATH)
+    return C4STRM_NoFile;
+  SAppend(szName, sPath);
   // Receive file
   if ((iResult = ReceivePacket(iType, Packet)) != C4STRM_Ok)
     return iResult;

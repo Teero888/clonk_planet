@@ -103,7 +103,7 @@ add_custom_target(launcher_resources_sync ALL
 
 # The launcher's toolkit (launcher/ui): widgets drawn in software, windows with GLFW
 file(GLOB LAUNCHER_TOOLKIT_SRC_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/launcher/ui/*.cpp)
-add_library(launcher_toolkit STATIC ${LAUNCHER_TOOLKIT_SRC_FILES})
+add_library(launcher_toolkit STATIC ${LAUNCHER_TOOLKIT_SRC_FILES} standard/src/StdKey.cpp)
 target_include_directories(launcher_toolkit PUBLIC ${CMAKE_SOURCE_DIR}/launcher/ui PRIVATE ${FREETYPE_INCLUDE_DIRS})
 target_link_libraries(launcher_toolkit PUBLIC OpenGL::GL glfw ZLIB::ZLIB ${FREETYPE_LIBRARIES} Threads::Threads)
 if(WIN32)

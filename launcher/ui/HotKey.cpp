@@ -5,6 +5,8 @@
 #include "Edit.h"
 #include "Window.h"
 
+#include <StdKey.h>
+
 namespace ui {
 
 HotKey::HotKey(Widget *parent, uint32_t style, uint32_t exstyle) : Control(parent, style, exstyle) { setCursor(Cursor::IBeam); }
@@ -22,6 +24,14 @@ std::string HotKey::keyName(int vk, bool ext) {
     return "Num " + std::to_string(vk - VK_NUMPAD0);
   if (vk >= VK_F1 && vk < VK_F1 + 24)
     return "F" + std::to_string(vk - VK_F1 + 1);
+  if (vk >= VK_OEM_1 && vk <= VK_OEM_102 && !App::offscreen())
+    if (const char *label = VirtualKeyLabel(vk)) {
+      std::string name = label;
+      // capital umlauts and accented letters
+      if (name.size() == 2 && name[0] == '\xC3' && (unsigned char)name[1] >= 0xA0 && name[1] != '\xB7' && name[1] != '\xBF')
+        name[1] = (char)(name[1] - 0x20);
+      return name;
+    }
   switch (vk) {
   case VK_BACK: return "Backspace";
   case VK_TAB: return "Tab";

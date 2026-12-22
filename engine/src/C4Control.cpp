@@ -109,7 +109,10 @@ void C4ControlPacket::Execute() {
   case C4PK_JoinPlayer: {
     // Get player join data
     C4ControlJoinPlayer pk;
+    if (Size < (int)sizeof(C4ControlJoinPlayer))
+      break;
     memcpy(&pk, Data, sizeof(C4ControlJoinPlayer));
+    pk.Filename[_MAX_PATH] = pk.AtClientName[C4MaxTitle] = 0;
     PathFromNetwork(pk.Filename);
     // Local player (join from local file)
     if (pk.AtClient == Game.Network.GetClientNumber()) {
@@ -118,6 +121,10 @@ void C4ControlPacket::Execute() {
     // Remote player (join from temp saved file)
     else {
       char szPlayerFilename[_MAX_PATH + 1];
+      // The other computer must not choose the folder
+      if (SCharCount('/', pk.AtClientName) || SCharCount('\\', pk.AtClientName) ||
+          SLen(Config.Network.WorkPath) + SLen(pk.AtClientName) + 1 + SLen(GetFilename(pk.Filename)) > _MAX_PATH)
+        break;
       sprintf(szPlayerFilename, "%s-%s", Config.AtNetworkPath(pk.AtClientName), GetFilename(pk.Filename));
       EraseItem(szPlayerFilename);
       CStdFile hFile;

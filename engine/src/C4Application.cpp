@@ -6,6 +6,7 @@
 #include <thread>
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#include <StdKey.h>
 
 C4Application::C4Application() {
   hInstance = NULL;
@@ -106,6 +107,13 @@ void C4Application::Execute() {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 
+  // Game time (the SEC1_TIMER of the original)
+  static uint32_t lastSecond = now;
+  if (now - lastSecond >= 1000) {
+    Game.Sec1Timer();
+    lastSecond = now - (now - lastSecond) % 1000;
+  }
+
   // Fullscreen mode
   if (Fullscreen)
     FullScreen.Execute();
@@ -127,99 +135,6 @@ BOOL C4Application::ProcessCallback(const char *szMessage, int iProcess) {
 
 // Forward declare internal window handle from StdDDraw.cpp
 extern "C" void *GetGLFWWindow();
-
-static int GLFWKeyToVK(int key) {
-  switch (key) {
-  case GLFW_KEY_ENTER:
-    return VK_RETURN;
-  case GLFW_KEY_ESCAPE:
-    return VK_ESCAPE;
-  case GLFW_KEY_BACKSPACE:
-    return VK_BACK;
-  case GLFW_KEY_TAB:
-    return VK_TAB;
-  case GLFW_KEY_SPACE:
-    return VK_SPACE;
-  case GLFW_KEY_UP:
-    return VK_UP;
-  case GLFW_KEY_DOWN:
-    return VK_DOWN;
-  case GLFW_KEY_LEFT:
-    return VK_LEFT;
-  case GLFW_KEY_RIGHT:
-    return VK_RIGHT;
-  case GLFW_KEY_INSERT:
-    return VK_INSERT;
-  case GLFW_KEY_DELETE:
-    return VK_DELETE;
-  case GLFW_KEY_PAGE_UP:
-    return VK_PRIOR;
-  case GLFW_KEY_PAGE_DOWN:
-    return VK_NEXT;
-  case GLFW_KEY_HOME:
-    return VK_HOME;
-  case GLFW_KEY_END:
-    return VK_END;
-  case GLFW_KEY_F1:
-    return VK_F1;
-  case GLFW_KEY_F2:
-    return VK_F2;
-  case GLFW_KEY_F3:
-    return VK_F3;
-  case GLFW_KEY_F4:
-    return VK_F4;
-  case GLFW_KEY_F5:
-    return VK_F5;
-  case GLFW_KEY_F6:
-    return VK_F6;
-  case GLFW_KEY_F7:
-    return VK_F7;
-  case GLFW_KEY_F8:
-    return VK_F8;
-  case GLFW_KEY_F9:
-    return VK_F9;
-  case GLFW_KEY_F10:
-    return VK_F10;
-  case GLFW_KEY_F11:
-    return VK_F11;
-  case GLFW_KEY_F12:
-    return VK_F12;
-  case GLFW_KEY_KP_0:
-    return VK_NUMPAD0;
-  case GLFW_KEY_KP_1:
-    return VK_NUMPAD1;
-  case GLFW_KEY_KP_2:
-    return VK_NUMPAD2;
-  case GLFW_KEY_KP_3:
-    return VK_NUMPAD3;
-  case GLFW_KEY_KP_4:
-    return VK_NUMPAD4;
-  case GLFW_KEY_KP_5:
-    return VK_NUMPAD5;
-  case GLFW_KEY_KP_6:
-    return VK_NUMPAD6;
-  case GLFW_KEY_KP_7:
-    return VK_NUMPAD7;
-  case GLFW_KEY_KP_8:
-    return VK_NUMPAD8;
-  case GLFW_KEY_KP_9:
-    return VK_NUMPAD9;
-  case GLFW_KEY_KP_ADD:
-    return VK_ADD;
-  case GLFW_KEY_KP_SUBTRACT:
-    return VK_SUBTRACT;
-  case GLFW_KEY_KP_MULTIPLY:
-    return VK_MULTIPLY;
-  case GLFW_KEY_KP_DECIMAL:
-    return VK_DECIMAL;
-  default:
-    if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)
-      return key;
-    if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9)
-      return key;
-    return 0;
-  }
-}
 
 // Was the last key an answer to the quit prompt or the end of the game? Then it is not for the chat, too
 static bool g_keyForPrompt = false;
@@ -247,7 +162,29 @@ static void glfw_key_callback(GLFWwindow *window, int key, int scancode, int act
   }
   if (action == GLFW_PRESS || action == GLFW_REPEAT) {
     g_keyForPrompt = FullScreen.HoldAbort || FullScreen.HoldGameOver;
-    int vk = GLFWKeyToVK(key);
+    int vk = VirtualKey(key, scancode);
+    switch (vk) {
+    // Part of a combination
+    case VK_LSHIFT:
+    case VK_RSHIFT:
+    case VK_LCONTROL:
+    case VK_RCONTROL:
+    case VK_LMENU:
+    case VK_RMENU:
+    case VK_LWIN:
+    case VK_RWIN:
+      return;
+    // No answer to a prompt
+    case VK_CAPITAL:
+    case VK_NUMLOCK:
+    case VK_SNAPSHOT:
+      if (g_keyForPrompt)
+        return;
+      break;
+    }
+    // A key that is still held down does not answer a prompt or pause the game again
+    if (action == GLFW_REPEAT && (g_keyForPrompt || vk == VK_PAUSE))
+      return;
     if (vk)
       Game.KeyboardInput(vk, (mods & GLFW_MOD_ALT) != 0);
     // GLFW sends no characters for these keys
@@ -263,6 +200,14 @@ static void ScaleMouseCoordinate(GLFWwindow *window, double &xpos, double &ypos)
   glfwGetFramebufferSize(window, &win_w, &win_h);
   if (win_w <= 0 || win_h <= 0)
     return;
+
+  // The cursor position is in units of the window, these are not pixels on a scaled display
+  int unit_w, unit_h;
+  glfwGetWindowSize(window, &unit_w, &unit_h);
+  if (unit_w > 0 && unit_h > 0) {
+    xpos = xpos * win_w / unit_w;
+    ypos = ypos * win_h / unit_h;
+  }
 
   float aspect_src = (float)Config.Graphics.ResX / Config.Graphics.ResY;
   float aspect_dst = (float)win_w / win_h;
@@ -285,6 +230,12 @@ static void ScaleMouseCoordinate(GLFWwindow *window, double &xpos, double &ypos)
 }
 
 static void glfw_mouse_button_callback(GLFWwindow *window, int button, int action, int mods) {
+  // Game over: quit
+  if (FullScreen.HoldGameOver && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+    FullScreen.Clear();
+    return;
+  }
+
   double xpos, ypos;
   glfwGetCursorPos(window, &xpos, &ypos);
   ScaleMouseCoordinate(window, xpos, ypos);

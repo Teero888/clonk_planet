@@ -27,7 +27,8 @@ public:
 
 protected:
   FILE *hFile;
-  gzFile hgzFile;
+  gzFile hgzFile;               // Compressed file, writing
+  struct CStdInflate *pInflate; // Compressed file, reading (from hFile)
   int ModeWrite;
   BYTE Buffer[CStdFileBufSize];
   int BufferPtr, BufferLoad;
@@ -43,7 +44,7 @@ public:
   BOOL Advance(int iOffset, BOOL fPacked = FALSE);
   BOOL Save(const char *szFilename, BYTE *pBuffer, int iSize, BOOL fCompressed = FALSE);
   BOOL Load(const char *szFilename, BYTE **ppBuffer, int *ipSize, int iExtra = 0, BOOL fCompressed = FALSE);
-  BOOL IsCompressed() { return hgzFile != NULL; }
+  BOOL IsCompressed() { return hgzFile || pInflate; }
 
 protected:
   void ClearBuffer();

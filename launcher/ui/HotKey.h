@@ -18,7 +18,7 @@ public:
   void setHotKey(int vk, bool extended = true);
   int hotKey() const { return vk_; }
 
-  // GetKeyNameText of a virtual key (US layout), empty for an unknown key
+  // GetKeyNameText of a virtual key (offscreen: US layout), empty for an unknown key
   static std::string keyName(int vk, bool extended);
 
   void paintClient(Canvas &c, const Rect &client) override;

@@ -4,6 +4,7 @@
 #include "Menu.h"
 
 #include <GLFW/glfw3.h>
+#include <StdKey.h>
 
 #include <algorithm>
 #include <chrono>
@@ -125,68 +126,6 @@ unsigned modsOf(int glfw_mods) {
   return m;
 }
 
-int virtualKey(int key) {
-  if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)
-    return 'A' + (key - GLFW_KEY_A);
-  if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9)
-    return '0' + (key - GLFW_KEY_0);
-  if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F24)
-    return VK_F1 + (key - GLFW_KEY_F1);
-  if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9)
-    return VK_NUMPAD0 + (key - GLFW_KEY_KP_0);
-  switch (key) {
-  case GLFW_KEY_SPACE: return VK_SPACE;
-  case GLFW_KEY_APOSTROPHE: return VK_OEM_7;
-  case GLFW_KEY_COMMA: return VK_OEM_COMMA;
-  case GLFW_KEY_MINUS: return VK_OEM_MINUS;
-  case GLFW_KEY_PERIOD: return VK_OEM_PERIOD;
-  case GLFW_KEY_SLASH: return VK_OEM_2;
-  case GLFW_KEY_SEMICOLON: return VK_OEM_1;
-  case GLFW_KEY_EQUAL: return VK_OEM_PLUS;
-  case GLFW_KEY_LEFT_BRACKET: return VK_OEM_4;
-  case GLFW_KEY_BACKSLASH: return VK_OEM_5;
-  case GLFW_KEY_RIGHT_BRACKET: return VK_OEM_6;
-  case GLFW_KEY_GRAVE_ACCENT: return VK_OEM_3;
-  case GLFW_KEY_WORLD_1: return VK_OEM_102;
-  case GLFW_KEY_ESCAPE: return VK_ESCAPE;
-  case GLFW_KEY_ENTER: return VK_RETURN;
-  case GLFW_KEY_KP_ENTER: return VK_RETURN;
-  case GLFW_KEY_TAB: return VK_TAB;
-  case GLFW_KEY_BACKSPACE: return VK_BACK;
-  case GLFW_KEY_INSERT: return VK_INSERT;
-  case GLFW_KEY_DELETE: return VK_DELETE;
-  case GLFW_KEY_RIGHT: return VK_RIGHT;
-  case GLFW_KEY_LEFT: return VK_LEFT;
-  case GLFW_KEY_DOWN: return VK_DOWN;
-  case GLFW_KEY_UP: return VK_UP;
-  case GLFW_KEY_PAGE_UP: return VK_PRIOR;
-  case GLFW_KEY_PAGE_DOWN: return VK_NEXT;
-  case GLFW_KEY_HOME: return VK_HOME;
-  case GLFW_KEY_END: return VK_END;
-  case GLFW_KEY_CAPS_LOCK: return VK_CAPITAL;
-  case GLFW_KEY_SCROLL_LOCK: return VK_SCROLL;
-  case GLFW_KEY_NUM_LOCK: return VK_NUMLOCK;
-  case GLFW_KEY_PRINT_SCREEN: return VK_SNAPSHOT;
-  case GLFW_KEY_PAUSE: return VK_PAUSE;
-  case GLFW_KEY_KP_DECIMAL: return VK_DECIMAL;
-  case GLFW_KEY_KP_DIVIDE: return VK_DIVIDE;
-  case GLFW_KEY_KP_MULTIPLY: return VK_MULTIPLY;
-  case GLFW_KEY_KP_SUBTRACT: return VK_SUBTRACT;
-  case GLFW_KEY_KP_ADD: return VK_ADD;
-  case GLFW_KEY_KP_EQUAL: return VK_OEM_PLUS;
-  case GLFW_KEY_LEFT_SHIFT: return VK_LSHIFT;
-  case GLFW_KEY_RIGHT_SHIFT: return VK_RSHIFT;
-  case GLFW_KEY_LEFT_CONTROL: return VK_LCONTROL;
-  case GLFW_KEY_RIGHT_CONTROL: return VK_RCONTROL;
-  case GLFW_KEY_LEFT_ALT: return VK_LMENU;
-  case GLFW_KEY_RIGHT_ALT: return VK_RMENU;
-  case GLFW_KEY_LEFT_SUPER: return VK_LWIN;
-  case GLFW_KEY_RIGHT_SUPER: return VK_RWIN;
-  case GLFW_KEY_MENU: return VK_APPS;
-  default: return 0;
-  }
-}
-
 // PC scan code set 1 (0x100: extended) of a GLFW scan code
 int pcScancode(int scancode) {
 #if defined(_WIN32)
@@ -265,7 +204,7 @@ void installCallbacks(GLFWwindow *g) {
   });
   glfwSetKeyCallback(g, [](GLFWwindow *g, int key, int scancode, int action, int mods) {
     KeyEvent e;
-    e.key = virtualKey(key);
+    e.key = VirtualKey(key, scancode);
     e.scancode = pcScancode(scancode);
     e.mods = modsOf(mods);
     e.repeat = action == GLFW_REPEAT;

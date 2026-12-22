@@ -1914,18 +1914,20 @@ BOOL C4Game::SaveGameTitle(C4Group &hGroup) {
 
 void C4Game::KeyboardInput(WORD vk_code, BOOL fAlt) {
 
-  // Lobby: Start game
-  if (vk_code == VK_RETURN && Network.Lobby) {
-    Network.Lobby = FALSE;
+  // Lobby and waiting for the other players: start the game or quit
+  if (Network.Lobby || Network.WaitingForLobby || GraphicsSystem.MessageBoard.IsStartup()) {
+    if (vk_code == VK_ESCAPE)
+      FullScreen.Clear();
+    else if (vk_code == VK_RETURN)
+      Network.Lobby = FALSE;
     return;
   }
 
-  // HoldGameOver: exit game on key press
+  // HoldGameOver: quit on any key (not with Alt)
   if (FullScreen.HoldGameOver) {
-    if (vk_code == VK_RETURN || vk_code == VK_SPACE || vk_code == VK_ESCAPE) {
+    if (!fAlt)
       FullScreen.Clear();
-      return;
-    }
+    return;
   }
 
   // HoldAbort (Quit Prompt): confirm abort or resume game
@@ -1950,6 +1952,12 @@ void C4Game::KeyboardInput(WORD vk_code, BOOL fAlt) {
       GraphicsSystem.Execute();
       return;
     }
+  }
+
+  // Pause
+  if (vk_code == VK_PAUSE && !fAlt) {
+    Halt = !Halt;
+    return;
   }
 
   // Alt (syskey)

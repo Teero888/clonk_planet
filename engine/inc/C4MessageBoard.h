@@ -40,6 +40,7 @@ public:
   BOOL Out(const char *szText);
   BOOL CloseTypeIn();
   BOOL StartTypeIn(BOOL fCommand);
+  BOOL IsStartup() { return Startup; }
   BOOL CharIn(char cChar);
   C4Player *GetMessagePlayer(const char *szMessage);
 

@@ -134,11 +134,12 @@ void EnforceExtension(char *szFilename, const char *szExtension) {
 void MakeTempFilename(char *szFilename) {
   DefaultExtension(szFilename, "tmp");
   char *fn_ext = GetExtension(szFilename);
-  int cnum = -1;
+  // Start with another number in each program: two games can look for a free name at the same time
+  const int iStart = getpid() % 1000;
+  int iTry = 0;
   do {
-    cnum++;
-    sprintf(fn_ext, "%03d", cnum);
-  } while (FileExists(szFilename) && (cnum < 999));
+    sprintf(fn_ext, "%03d", (iStart + iTry) % 1000);
+  } while (FileExists(szFilename) && (++iTry < 1000));
 }
 
 BOOL WildcardMatch(const char *szWildcard, const char *szFilename) {

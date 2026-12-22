@@ -12,12 +12,58 @@
 #include <StdFile.h>
 #include <CStdFile.h>
 
-// #include <zlib.h>
+// Reads a gzip file. zlib's own gzread does not know the group files of the original: the first two
+// bytes of these are changed
+struct CStdInflate {
+  z_stream Stream;
+  BYTE Input[16384];
+  BOOL Start, End;
+
+  CStdInflate() {
+    memset(&Stream, 0, sizeof(Stream));
+    Start = TRUE;
+    End = FALSE;
+  }
+  ~CStdInflate() { inflateEnd(&Stream); }
+
+  BOOL Init() { return inflateInit2(&Stream, 16 + MAX_WBITS) == Z_OK; }
+
+  void Rewind(FILE *hFile) {
+    rewind(hFile);
+    inflateReset(&Stream);
+    Stream.avail_in = 0;
+    Start = TRUE;
+    End = FALSE;
+  }
+
+  int Read(FILE *hFile, BYTE *bpBuffer, int iSize) {
+    Stream.next_out = bpBuffer;
+    Stream.avail_out = iSize;
+    while (Stream.avail_out && !End) {
+      if (!Stream.avail_in) {
+        Stream.next_in = Input;
+        Stream.avail_in = (uInt)fread(Input, 1, sizeof(Input), hFile);
+        if (!Stream.avail_in)
+          break;
+        if (Start && Stream.avail_in >= 2) {
+          Input[0] = 0x1f;
+          Input[1] = 0x8b;
+        }
+        Start = FALSE;
+      }
+      // End of the data or an error
+      if (inflate(&Stream, Z_NO_FLUSH) != Z_OK)
+        End = TRUE;
+    }
+    return iSize - Stream.avail_out;
+  }
+};
 
 CStdFile::CStdFile() {
   Status = FALSE;
   hFile = NULL;
   hgzFile = NULL;
+  pInflate = NULL;
   ClearBuffer();
   ModeWrite = FALSE;
   Name[0] = 0;
@@ -48,71 +94,24 @@ BOOL CStdFile::Open(const char *szFilename, BOOL fCompressed) {
   SCopy(szFilename, Name, _MAX_PATH);
   // Set modes
   ModeWrite = FALSE;
-  hFile = NULL;
   hgzFile = NULL;
-
-  if (fCompressed) {
-    // Group files might be gzipped but scrambled
-    FILE *f = fopen(Name, "rb");
-    if (!f)
-      return FALSE;
-    BYTE magic[2];
-    if (fread(magic, 1, 2, f) == 2) {
-      if (magic[0] == 0x1f && magic[1] == 0x8b) {
-        // Standard gzip!
-        fclose(f);
-        if (hgzFile = gzopen(Name, "rb")) {
-          ClearBuffer();
-          Status = TRUE;
-          return TRUE;
-        }
-        return FALSE; // If it's a gzip file but fails to open, fail the whole open
-      } else if (magic[0] == 0x1e && magic[1] == 0x8c) {
-        // Scrambled gzip!
-        fclose(f);
-        // We need to XOR the first two bytes to 1f 8b
-        // Since we can't easily modify the file, we'll read it into memory,
-        // XOR the magic, and then use gzopen or similar.
-        // But wait, CStdFile can just handle the buffer itself.
-        // For now, let's use a simpler approach:
-        // open with gzopen, and if it fails, it fails.
-        // But we KNOW it will fail if it's scrambled.
-
-        // Real Clonk might have unscrambled on the fly.
-        // Let's try to XOR and save to a temp file, then gzopen that.
-        static int iTmpCount = 0;
-        char szTemp[512];
-        sprintf(szTemp, "%s.%d.tmp", Name, iTmpCount++);
-        FILE *f2 = fopen(szTemp, "wb");
-        if (f2) {
-          f = fopen(Name, "rb");
-          BYTE b;
-          int i = 0;
-          while (fread(&b, 1, 1, f) == 1) {
-            if (i == 0)
-              b ^= 1;
-            else if (i == 1)
-              b ^= 7;
-            fwrite(&b, 1, 1, f2);
-            i++;
-          }
-          fclose(f);
-          fclose(f2);
-          if (hgzFile = gzopen(szTemp, "rb")) {
-            // It worked!
-            ClearBuffer();
-            Status = TRUE;
-            return TRUE;
-          }
-        }
-      }
-    }
-    fclose(f);
-  }
-
+  pInflate = NULL;
+  // Open file
   if (!(hFile = fopen(Name, "rb")))
     return FALSE;
-
+  // Compressed, if it starts like that
+  if (fCompressed) {
+    BYTE bMagic[2] = {0, 0};
+    BOOL fMagic = (fread(bMagic, 1, 2, hFile) == 2);
+    rewind(hFile);
+    if (fMagic && ((bMagic[0] == 0x1f && bMagic[1] == 0x8b) || (bMagic[0] == 0x1e && bMagic[1] == 0x8c))) {
+      pInflate = new CStdInflate;
+      if (!pInflate->Init()) {
+        Close();
+        return FALSE;
+      }
+    }
+  }
   // Reset buffer
   ClearBuffer();
   // Set status
@@ -135,6 +134,8 @@ BOOL CStdFile::Close() {
   if (hFile)
     if (fclose(hFile) != 0)
       rval = FALSE;
+  delete pInflate;
+  pInflate = NULL;
   hgzFile = NULL;
   hFile = NULL;
   return rval;
@@ -165,12 +166,12 @@ BOOL CStdFile::Read(void *pBuffer, int iSize, BOOL fPacked, int *ipFSize) {
 }
 
 int CStdFile::LoadBuffer() {
-  if (hFile && hgzFile)
-    printf("CRITICAL: Both hFile and hgzFile set in LoadBuffer! %p %p\n", (void*)hFile, (void*)hgzFile);
-  if (hFile)
+  if (pInflate)
+    BufferLoad = pInflate->Read(hFile, Buffer, CStdFileBufSize);
+  else if (hFile)
     BufferLoad = fread(Buffer, 1, CStdFileBufSize, hFile);
-  else if (hgzFile)
-    BufferLoad = gzread(hgzFile, Buffer, CStdFileBufSize);
+  else
+    BufferLoad = 0;
   BufferPtr = 0;
   return BufferLoad;
 }
@@ -228,12 +229,10 @@ BOOL CStdFile::Rewind() {
   if (ModeWrite)
     return FALSE;
   ClearBuffer();
-  if (hFile)
+  if (pInflate)
+    pInflate->Rewind(hFile);
+  else if (hFile)
     rewind(hFile);
-  if (hgzFile) {
-    if (gzrewind(hgzFile) != 0)
-      return FALSE;
-  }
   return TRUE;
 }
 
@@ -282,11 +281,10 @@ BOOL CStdFile::Load(const char *szFilename, BYTE **lpbpBuf, int *ipSize, int iAp
 int UncompressedFileSize(const char *szFilename) {
   int rval = 0;
   BYTE buf;
-  gzFile hFile;
-  if (!(hFile = gzopen(szFilename, "rb")))
+  CStdFile hFile;
+  if (!hFile.Open(szFilename, TRUE))
     return 0;
-  while (gzread(hFile, &buf, 1) > 0)
+  while (hFile.Read(&buf, 1))
     rval++;
-  gzclose(hFile);
   return rval;
 }

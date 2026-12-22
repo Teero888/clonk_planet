@@ -20,6 +20,17 @@ void C4Viewport::Default() {
 void C4Viewport::Clear() { Regions.Clear(); }
 
 void C4Viewport::Execute() {
+  // Update the areas for the mouse (buttons, commands, menus) with every fifth picture
+  static int RegionUpdate = 0;
+  SetRegions = NULL;
+  RegionUpdate++;
+  if (RegionUpdate >= 5) {
+    RegionUpdate = 0;
+    Regions.Clear();
+    Regions.SetAdjust(-OutX, -OutY);
+    SetRegions = &Regions;
+  }
+
   // Adjust position
   AdjustPosition();
 
