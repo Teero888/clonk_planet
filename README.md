@@ -15,10 +15,6 @@ Ready to play builds for Linux and Windows are on the [releases page](../../rele
 and run `clonk_launcher` (`clonk_launcher.exe`). The game folder is written to (players, savegames), so
 extract it somewhere writable. The Linux build needs glibc 2.35 or newer.
 
-Music on Linux needs Windows' General MIDI instruments, which are Microsoft's and not included: copy
-`C:\Windows\System32\drivers\gm.dls` from a Windows installation (any version since XP) into the game
-folder. Wine users can get it with `winetricks gmdls`. Without it the game runs without music.
-
 ## Building on Linux
 
 You need a C++17 compiler, CMake, OpenGL, GLFW3, GLEW, Freetype2 and zlib.
@@ -92,7 +88,6 @@ Settings are stored per user in `clonk.ini` (the original used the registry, `HK
 
 * Linux: `~/.config/clonk-planet/clonk.ini` (or `$XDG_CONFIG_HOME/clonk-planet`)
 * Windows: `%APPDATA%\Clonk Planet\clonk.ini`
-* macOS: `~/Library/Application Support/Clonk Planet/clonk.ini`
 
 It is created on the first start from the defaults in `planet_data/clonk.ini`. The environment variable `CLONK_CONFIG` selects a different file. Each registry key is a section, e.g.:
 

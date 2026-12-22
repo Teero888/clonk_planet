@@ -124,7 +124,7 @@ BOOL C4PlayerInfoCore::Load(C4Group &hGroup) {
   if (size == sizeof(C4PlayerInfoCore)) {
      // Still only copy the part that doesn't include padding?
      // For now, let's just copy the whole thing but ONLY up to the last member.
-     memcpy(this, pBuf, offsetof(C4PlayerInfoCore, PrefPosition) + sizeof(PrefPosition));
+     memcpy(static_cast<void *>(this), pBuf, offsetof(C4PlayerInfoCore, PrefPosition) + sizeof(PrefPosition));
   } else {
      printf("C4PlayerInfoCore::Load: Size mismatch in old version!\n");
      delete[] pBuf;

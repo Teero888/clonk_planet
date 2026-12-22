@@ -20,6 +20,9 @@ if(MSVC)
     add_compile_options(/W4 /wd4996 /wd4100 /wd4244 /wd4305 /wd4505 /wd4189)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-sign-compare -Wno-unused-but-set-variable -Wno-cast-function-type -Wno-parentheses -Wno-format-overflow -Wno-dangling-else -Wno-maybe-uninitialized)
+    # The compiler tables use offsetof on classes that are not standard-layout; GCC and Clang support
+    # that for classes without virtual bases
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-invalid-offsetof>)
     # Network games: all computers have to calculate the same (no fused multiply-add)
     add_compile_options(-ffp-contract=off)
     # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address,undefined -g")
@@ -53,9 +56,9 @@ add_custom_target(planet_data_sync ALL
 )
 # The music's instruments, Windows' gm.dls, if a copy is in the source folder for testing: to the
 # build folder only, never installed (Microsoft's to distribute, players bring their own)
-if(EXISTS "${CMAKE_SOURCE_DIR}/gm.dls")
+if(EXISTS "${CMAKE_SOURCE_DIR}/planet_data/gm.dls")
     add_custom_command(TARGET planet_data_sync POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/gm.dls" "${CMAKE_BINARY_DIR}/gm.dls")
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/planet_data/gm.dls" "${CMAKE_BINARY_DIR}/gm.dls")
 endif()
 
 set(EXTRA_LIBS "")
