@@ -16,6 +16,13 @@ if(UNIX)
 endif()
 add_definitions(-DC4ENGINE)
 
+# The build directory is playable and laid out like the installed game: the programs at the top, the
+# game's files in planet_data/ and the launcher's in launcher_data/. Libraries and tests have their
+# own folders.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+add_compile_definitions(PLANET_DATA_DIR="planet_data" LAUNCHER_DATA_DIR="launcher_data")
+
 if(MSVC)
     add_compile_options(/W4 /wd4996 /wd4100 /wd4244 /wd4305 /wd4505 /wd4189)
 else()
@@ -48,18 +55,12 @@ if(WIN32 AND NOT MINGW)
     message(FATAL_ERROR "Windows builds use MinGW-w64 (MSYS2 UCRT64): the engine relies on its POSIX functions")
 endif()
 
-# copy resources to build directory
+# copy resources to the build directory
 
 add_custom_target(planet_data_sync ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/planet_data" "${CMAKE_BINARY_DIR}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/planet_data" "${CMAKE_BINARY_DIR}/planet_data"
     COMMENT "Syncing game resources"
 )
-# The music's instruments, Windows' gm.dls, if a copy is in the source folder for testing: to the
-# build folder only, never installed (Microsoft's to distribute, players bring their own)
-if(EXISTS "${CMAKE_SOURCE_DIR}/planet_data/gm.dls")
-    add_custom_command(TARGET planet_data_sync POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/planet_data/gm.dls" "${CMAKE_BINARY_DIR}/gm.dls")
-endif()
 
 set(EXTRA_LIBS "")
 if(UNIX)
@@ -90,12 +91,13 @@ endif()
 add_executable(masterserver masterserver/masterserver.cpp)
 target_link_libraries(masterserver PRIVATE ${MS_LIBS})
 
-option(CLONK_BUILD_LAUNCHER "Build the launcher and its tests" ON)
+option(CLONK_BUILD_LAUNCHER "Build the launcher" ON)
+option(CLONK_BUILD_TESTS "Build the tests (they need the launcher)" OFF)
 if(CLONK_BUILD_LAUNCHER)
 
-# Copy launcher resource folders to build directory
+# Copy launcher resource folders to the build directory
 add_custom_target(launcher_resources_sync ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_BINARY_DIR}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_BINARY_DIR}/launcher_data"
     COMMENT "Syncing launcher resources"
 )
 
@@ -130,8 +132,10 @@ endif()
 target_link_libraries(clonk_launcher PRIVATE launcher_app)
 add_dependencies(clonk_launcher planet_data_sync launcher_resources_sync)
 
-# Tests (ctest --test-dir build)
+# Tests (cmake -DCLONK_BUILD_TESTS=ON, then ctest --test-dir build)
+if(CLONK_BUILD_TESTS)
 enable_testing()
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 add_executable(test_groupedit tests/test_groupedit.cpp)
 target_link_libraries(test_groupedit PRIVATE launcher_app)
 add_test(NAME groupedit COMMAND test_groupedit "${CMAKE_SOURCE_DIR}/planet_data")
@@ -182,12 +186,14 @@ if(UNIX)
     add_test(NAME dialogs COMMAND test_dialogs "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_SOURCE_DIR}/planet_data")
 endif()
 
+endif() # CLONK_BUILD_TESTS
+
 endif() # CLONK_BUILD_LAUNCHER
 
 # ------------------------------------------------------------------------------------------------
 # Installation: a portable game folder (cmake --install build --prefix <dir>), used for releases.
-# Everything is placed next to the executables like in the original installation; the launcher
-# and the engine write players, savegames and scenarios into that folder.
+# The same layout as in the build directory; the launcher and the engine write players,
+# savegames and scenarios into planet_data/.
 
 set(CLONK_PROGRAMS clonk masterserver)
 if(CLONK_BUILD_LAUNCHER)
@@ -203,11 +209,11 @@ if(UNIX AND NOT APPLE)
 endif()
 
 install(TARGETS ${CLONK_PROGRAMS} RUNTIME DESTINATION .)
-install(DIRECTORY planet_data/ DESTINATION .)
+install(DIRECTORY planet_data/ DESTINATION planet_data)
 install(FILES LICENSE.txt README.md DESTINATION .)
 install(FILES engine/license.txt DESTINATION . RENAME License-Engine.txt)
 if(CLONK_BUILD_LAUNCHER)
-    install(DIRECTORY launcher/data/ DESTINATION data)
+    install(DIRECTORY launcher/data/ DESTINATION launcher_data)
 endif()
 
 # Make the folder self-contained: the libraries that are not part of the system

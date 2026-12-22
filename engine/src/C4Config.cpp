@@ -202,11 +202,13 @@ BOOL C4Config::Load() {
 BOOL C4Config::Save() { return CStdConfig::Save(C4ConfigMap, this); }
 
 void C4ConfigGeneral::DeterminePaths() {
-  // Exe path
+  // Exe path: the folder of the game's files, planet_data next to the executable
   if (GetModuleFileName(NULL, ExePath, CFG_MaxString)) {
     char dir[CFG_MaxString];
     if (GetParentPath(ExePath, dir)) {
       SCopy(dir, ExePath);
+      AppendBackslash(ExePath);
+      SAppend(PLANET_DATA_DIR, ExePath);
     }
   }
   // WorkPath (force working directory to exe path)

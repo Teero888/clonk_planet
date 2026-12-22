@@ -16,7 +16,7 @@
    style keys) are converted when loaded.
 
    Like HKCU, the file is per user (PrepareUserConfig). On the first start it is created from the
-   defaults shipped next to the executable. */
+   defaults shipped with the game's files. */
 
 #pragma once
 

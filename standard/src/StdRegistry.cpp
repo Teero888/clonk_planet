@@ -7,7 +7,7 @@
 #include <string>
 
 // The registry is emulated by the user's clonk.ini (see StdIniRegistry.h), created from the
-// defaults next to the executable.
+// defaults in the folder of the game's files.
 static CStdIniRegistry *g_registry = nullptr;
 // (never destroyed, like the registry: settings are still saved by destructors of global objects)
 static std::string &g_registryPath = *new std::string;
@@ -19,8 +19,8 @@ static std::string GetDefaultsPath() {
     char *lastBackslash = strrchr(buf, '\\');
     if (lastBackslash > lastSlash) lastSlash = lastBackslash;
     if (lastSlash) {
-      strcpy(lastSlash + 1, "clonk.ini");
-      return std::string(buf);
+      lastSlash[1] = 0;
+      return std::string(buf) + PLANET_DATA_DIR "/clonk.ini";
     }
   }
   return "clonk.ini";

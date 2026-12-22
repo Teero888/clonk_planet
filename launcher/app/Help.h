@@ -1,4 +1,4 @@
-/* The help of the original launcher (Planet.hlp, converted to HTML in data/help): the Help Topics
+/* The help of the original launcher (Planet.hlp, converted to HTML in launcher/data/help): the Help Topics
    dialog, the window with a topic and the popups of the context help. The original leaves them to
    WinHelp; here they have the look of the launcher's dialogs.
 

@@ -10,11 +10,11 @@
 
 namespace launcher {
 
-// dir: the directory of the executable, which is also the game's data directory
+// dir: the directory of the executable, with the game's files in planet_data
 bool init(const std::string &dir);
 
 const std::string &baseDir();
-// The root of the tree; the base directory unless set
+// The root of the tree: the game's planet_data unless set
 const std::string &dataDir();
 void setDataDir(const std::string &dir);
 

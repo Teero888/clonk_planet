@@ -26,7 +26,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLONK_BUILD_TESTS=ON
           cmake --build build
 
       - name: Test
@@ -71,7 +71,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLONK_BUILD_TESTS=ON
           cmake --build build
 
       - name: Test

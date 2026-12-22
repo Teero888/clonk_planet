@@ -4,7 +4,7 @@
 
    - Windows: the songs go to that synthesizer (winmm, the MIDI mapper). A thread sends their
      messages on time.
-   - Elsewhere: TinySoundFont renders them with a copy of gm.dls next to the executable, which the
+   - Elsewhere: TinySoundFont renders them with a copy of gm.dls in planet_data, which the
      player brings from a Windows installation (C:\Windows\System32\drivers\gm.dls): it is
      Microsoft's to distribute, not ours. All of its instruments are loaded once (3 MB of samples),
      miniaudio plays what the synthesizer renders.

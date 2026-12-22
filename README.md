@@ -37,7 +37,6 @@ cmake -B build -S .
 cmake --build build -j$(nproc)
 ```
 
-To run the tests: `ctest --test-dir build`
 
 ## Building on Windows
 

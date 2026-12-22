@@ -1,4 +1,4 @@
-/* The text of a help topic (data/help/<lang>/t*.html): the HTML that the conversion of Planet.hlp
+/* The text of a help topic (launcher/data/help/<lang>/t*.html): the HTML that the conversion of Planet.hlp
    wrote, that is paragraphs with inline formats, pictures and hotspots, and tables with fixed
    column widths. */
 

@@ -1,6 +1,6 @@
 /* General MIDI music in-process, with Windows' General MIDI instruments (gm.dls) like the original
    game: on Windows the system's synthesizer plays the songs, elsewhere TinySoundFont renders them
-   with a gm.dls the player copies next to the executable and miniaudio plays them. Used by the
+   with a gm.dls the player copies into planet_data and miniaudio plays them. Used by the
    engine (C4MusicSystem) and the launcher (frontend music). */
 
 #pragma once

@@ -285,13 +285,11 @@ bool initExplorerItem(ExplorerItem &item, const ItemPath &path_in, const Explore
       item.custom_icon = ui::Image::decode(icon);
   }
 
-  // this port runs from the build directory, which is also the data directory: hide the build
-  // system's files and plain directories without game content in the root (CMakeFiles, res, ...)
+  // hide the default settings and plain directories without game content in the root
   if (in_root) {
     if (item.type == T_Unknown)
       return false;
-    static const std::vector<std::string> port_files = {"CMakeCache.txt", "clonk.ini", "install_manifest.txt"};
-    if (isModule(port_files, item.filename))
+    if (equalsNoCase(item.filename, "clonk.ini"))
       return false;
     if (item.type == T_Directory && is_dir) {
       bool content = false;

@@ -4,7 +4,7 @@
                      [--select path]
 
    --render  draws the main window offscreen into a PNG (for comparisons with the original)
-   --data    the directory shown in the tree instead of the one of the executable
+   --data    the directory shown in the tree instead of the game's planet_data
    --set     a configuration value for this run (e.g. Explorer\\Participants=Joki.c4p)
    --expand, --select  tree items by their path below the data directory (Worlds.c4f/Arctic.c4s)
    --status shows a status message, --idle lets the status timer clear it (two ticks)
@@ -137,8 +137,9 @@ int main(int argc, char **argv) {
     return 1;
   }
   const std::filesystem::path dir = exeDir();
-  if (!res::load((dir / "data").string(), dir.string())) {
-    fprintf(stderr, "Cannot load the launcher data from %s\n", (dir / "data").string().c_str());
+  const std::filesystem::path planet_dir = dir / PLANET_DATA_DIR, launcher_dir = dir / LAUNCHER_DATA_DIR;
+  if (!res::load(launcher_dir.string(), planet_dir.string())) {
+    fprintf(stderr, "Cannot load the launcher data from %s\n", launcher_dir.string().c_str());
     return 1;
   }
   launcher::init(dir.string());
@@ -160,7 +161,7 @@ int main(int argc, char **argv) {
 
   ui::Window::setDefaultIcon(ui::Image::load(res::path("icon", 6007)));
   if (!render_path)
-    showSplash((dir / "Splash.c4v").string());
+    showSplash((planet_dir / "Splash.c4v").string());
 
   MainWindow w;
   w.button(MainWindow::IDC_QUIT)->onClick = [&w] { w.close(); };

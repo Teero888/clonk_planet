@@ -52,7 +52,7 @@ std::shared_ptr<ui::Font> feFont(bool bold = false);
 std::shared_ptr<ui::Font> sysFont(bool bold = false);
 // The menu font of Windows XP (Tahoma 8: 11 pixels)
 std::shared_ptr<ui::Font> menuFont();
-// The menu resource (data/menu.json): popups of items with command ids, without texts
+// The menu resource (launcher/data/menu.json): popups of items with command ids, without texts
 const ui::Json &menu();
 // Faces of rich text: the frontend face (Comic Sans MS) and MS Sans Serif, which also stands in for
 // all other faces. height is a LOGFONT height.

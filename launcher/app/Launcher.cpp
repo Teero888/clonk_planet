@@ -12,9 +12,10 @@ ConfigManager configuration;
 } // namespace
 
 bool init(const std::string &dir) {
-  base_dir = data_dir = dir;
-  // the user's clonk.ini, created from the defaults next to the executable
-  return configuration.load(CStdIniRegistry::PrepareUserConfig(joinPath(dir, "clonk.ini")));
+  base_dir = dir;
+  data_dir = joinPath(dir, PLANET_DATA_DIR);
+  // the user's clonk.ini, created from the defaults in the game's files
+  return configuration.load(CStdIniRegistry::PrepareUserConfig(joinPath(data_dir, "clonk.ini")));
 }
 
 const std::string &baseDir() { return base_dir; }
