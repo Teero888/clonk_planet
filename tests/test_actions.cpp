@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
     const fs::path tmp = fs::temp_directory_path() / ("clonk_test_actions_" + std::to_string(getpid()));
     const fs::path data = tmp / "data";
     fs::create_directories(data);
-    for (const char *f : {"Joki.c4p", "Twonky.c4p", "Easy.c4f", "Hazard.c4d", "Graphics.c4g"})
+    for (const char *f : {"Joki.c4p", "Twonky.c4p", "Easy.c4f", "Hazard.c4d", "Objects.c4d", "Graphics.c4g"})
         fs::copy_file(fs::path(argv[2]) / f, data / f);
     setenv("CLONK_CONFIG", (tmp / "clonk.ini").c_str(), 1);
     App::init(true);
@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
     CHECK(launcher::init(tmp.string()));
     launcher::setDataDir(data.string());
     launcher::setCfg("Explorer\\Participants", "Joki.c4p");
-    launcher::setCfg("Explorer\\Definitions", "");
+    launcher::setCfg("Explorer\\Definitions", "Hazard.c4d");
     launcher::setCfg("Developer\\Active", "0");
     const ItemPath root(data.string());
     // a dialog nobody answers would hang the test: closed and reported
@@ -94,6 +94,44 @@ int main(int argc, char **argv) {
         MainWindow w;
         w.open();
         CHECK(w.title() == "Clonk Planet" + res::str(50349));
+
+        // Objects.c4d is activated at the start, with the packs the player chose, and saved
+        CHECK(launcher::cfg("Explorer\\Definitions") == "Hazard.c4d;Objects.c4d");
+        ConfigManager saved;
+        CHECK(saved.load((tmp / "clonk.ini").string()) && saved.getValue("Explorer\\Definitions", "") == "Hazard.c4d;Objects.c4d");
+        // it cannot be deactivated: button, space bar and check box
+        const ItemPath objects = root.child("Objects.c4d"), hazard = root.child("Hazard.c4d");
+        auto clickCheckBox = [&](const ItemPath &path) {
+            TreeView *t = w.tree();
+            const Rect r = t->itemRect(w.findItem(path), true);
+            for (int x = r.left; x >= 0; x--) {
+                const Point p{x, (r.top + r.bottom) / 2};
+                if (!(t->hitTest(p).flags & TVHT_ONITEMSTATEICON))
+                    continue;
+                const Point in_window = t->mapToWindow(p);
+                w.injectMouseMove(in_window);
+                w.injectMouseButton(in_window, MouseButton::Left, true, 0);
+                w.injectMouseButton(in_window, MouseButton::Left, false, 0);
+                return true;
+            }
+            return false;
+        };
+        auto refused = [&](const std::function<void()> &fn) {
+            answering(IDOK, [&] { fn(); pump(); });
+            return dialogs == 1 && last_message == res::str(51111) && w.selectedItem()->activated &&
+                   launcher::cfg("Explorer\\Definitions") == "Hazard.c4d;Objects.c4d";
+        };
+        w.selectPath(objects);
+        CHECK(w.selectedItem() && w.selectedItem()->activated);
+        CHECK(refused([&] { w.button(MainWindow::IDC_ACTIVATE)->click(); }));
+        CHECK(refused([&] { w.setFocusWidget(w.tree()); w.injectKey({VK_SPACE}, true); }));
+        CHECK(refused([&] { CHECK(clickCheckBox(objects)); }));
+        // other packs can
+        w.selectPath(hazard);
+        CHECK(clickCheckBox(hazard));
+        CHECK(!w.selectedItem()->activated && launcher::cfg("Explorer\\Definitions") == "Objects.c4d");
+        w.button(MainWindow::IDC_ACTIVATE)->click();
+        CHECK(w.selectedItem()->activated && launcher::cfg("Explorer\\Definitions") == "Objects.c4d;Hazard.c4d");
 
         // Rename: the file, the name inside, the participants
         w.selectPath(root.child("Joki.c4p"));

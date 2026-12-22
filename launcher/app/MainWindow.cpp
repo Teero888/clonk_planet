@@ -25,6 +25,9 @@ namespace {
 // the transparent color of the launcher's bitmaps
 constexpr Color MAGENTA = 0xFFFF00FF;
 
+// the definition pack that is always activated
+const char *const OBJECTS = "Objects.c4d";
+
 std::string trimmedText(const std::vector<uint8_t> &d) { return trimmed(std::string(d.begin(), d.end())); }
 
 std::string replaceFirst(std::string s, const std::string &what, const std::string &with) {
@@ -113,7 +116,7 @@ MainWindow::MainWindow() : Dialog(res::dialog(IDD), {6, 13}, res::sysFont(), nul
       if (h.item && (h.flags & TVHT_ONITEMSTATEICON)) {
         ExplorerItem *e = explorerItem(h.item);
         if (e && e->activatable && !(e->type == T_Definition && definitions_locked_))
-          setActivated(h.item, !e->activated);
+          toggleActivated(h.item);
       }
       return false;
     };
@@ -127,6 +130,13 @@ MainWindow::MainWindow() : Dialog(res::dialog(IDD), {6, 13}, res::sysFont(), nul
   applyViewMode();
   applyRegistration();
   initActions();
+  // 0x412350: Objects.c4d is always activated, most scenarios need it without saying so
+  if (std::vector<std::string> list = launcher::splitList(launcher::cfg("Explorer\\Definitions"));
+      !isModule(list, OBJECTS) && fileExists(joinPath(launcher::dataDir(), OBJECTS))) {
+    list.push_back(OBJECTS);
+    launcher::setCfg("Explorer\\Definitions", launcher::joinList(list));
+    launcher::saveConfig();
+  }
   refreshTree();
 }
 
@@ -730,10 +740,24 @@ void MainWindow::setActivated(TreeItem *item, bool activated) {
     button(IDC_ACTIVATE)->setText(res::str(activated ? 50009 : 50001));
 }
 
+void MainWindow::toggleActivated(TreeItem *item) {
+  const ExplorerItem *e = explorerItem(item);
+  if (e && e->type == T_Definition && e->activated && equalsNoCase(e->filename, OBJECTS)) {
+    // "This object must be activated at all times." (after the tree has handled the click)
+    App::post([this, alive = std::weak_ptr<int>(alive_)] {
+      if (!alive.expired())
+        clonkMessage(this, res::str(51111));
+    });
+    return;
+  }
+  if (e)
+    setActivated(item, !e->activated);
+}
+
 void MainWindow::onActivate() {
   TreeItem *it = tree_ ? tree_->selected() : nullptr;
   ExplorerItem *e = explorerItem(it);
   if (!e || !e->activatable || (e->type == T_Definition && definitions_locked_))
     return;
-  setActivated(it, !e->activated);
+  toggleActivated(it);
 }

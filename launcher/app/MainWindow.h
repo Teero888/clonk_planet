@@ -187,6 +187,8 @@ private:
   // Scenario [Definitions]: required packs locked on, the others off
   void updatePackageLocks(ExplorerItem *selected);
   void setActivated(ui::TreeItem *item, bool activated);
+  // ExplorerTree 0x42d880: by the user, who cannot deactivate Objects.c4d
+  void toggleActivated(ui::TreeItem *item);
   void onActivate();
 
   // The item's picture in the preview frame (WM_PAINT 0x413000)
