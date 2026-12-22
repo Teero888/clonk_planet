@@ -59,6 +59,7 @@ public:
   void Draw(C4Facet &cgo);
 
 protected:
+  void NameJoiningPlayers(C4Packet &rControl);
   BOOL RetrieveNetworkGame();
   BOOL StreamOk(int iResult);
 };

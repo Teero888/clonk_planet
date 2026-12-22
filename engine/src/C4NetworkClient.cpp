@@ -232,6 +232,16 @@ BOOL C4NetworkClient::HandleJoin(int iNumber, C4Stream *pStream, BOOL fRuntimeJo
   SCopy(pControlStream->GetPeerName(), Name, C4MaxTitle);
   SCopy(pControlStream->GetPeerAddress(), Address, C4MaxTitle);
 
+  // Server: more than one computer may have the same name, but all of them (and the original game) tell
+  // the players' computers apart by it. So the server adds the number: Name#1. Not even the first one can
+  // do without, the next with this name would take its players for his own. Nobody can choose a # himself.
+  if (fDedicatedServer) {
+    char szNumber[12];
+    sprintf(szNumber, "#%i", Number);
+    Name[C4MaxTitle - SLen(szNumber)] = 0;
+    SAppend(szNumber, Name);
+  }
+
   // Block runtime join
   if (fRuntimeJoin && (Config.Network.NoRuntimeJoin || (fDedicatedServer && Game.GameOver))) {
     // Denial message
@@ -419,9 +429,27 @@ BOOL C4NetworkClient::GetNetReady(C4Packet &rControl) // Nonblocking
     Deactivate();
     return FALSE;
   }
+  if (fDedicatedServer)
+    NameJoiningPlayers(rControl);
   NetReady = TRUE;
   // Success
   return NetReady;
+}
+
+// Server: the client joins its players with the name it has at home, everybody gets to know them with the
+// name it has here (see HandleJoin)
+void C4NetworkClient::NameJoiningPlayers(C4Packet &rControl) {
+  const int iHead = sizeof(C4PacketHeader);
+  for (int iPos = 0; rControl.Data && iPos + iHead <= rControl.Size;) {
+    C4PacketHeader Header;
+    memcpy((void *)&Header, rControl.Data + iPos, iHead);
+    iPos += iHead;
+    if (Header.Size < 0 || Header.Size > rControl.Size - iPos)
+      return;
+    if (Header.Type == C4PK_JoinPlayer && Header.Size >= (int)sizeof(C4ControlJoinPlayer))
+      SCopy(Name, (char *)rControl.Data + iPos + offsetof(C4ControlJoinPlayer, AtClientName), C4MaxTitle);
+    iPos += Header.Size;
+  }
 }
 
 BOOL C4NetworkClient::GetInput(C4Packet &rInput) // Nonblocking

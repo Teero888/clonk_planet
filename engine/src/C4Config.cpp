@@ -4,6 +4,12 @@
 
 #include <C4Include.h>
 #include <cerrno>
+#include <fcntl.h>
+#ifdef _WIN32
+#include <share.h>
+#else
+#include <sys/file.h>
+#endif
 
 char AtPathFilename[_MAX_PATH + 1];
 
@@ -298,8 +304,40 @@ void C4ConfigNetwork::CheckPath() {
     AppendBackslash(WorkPath);
 }
 
+// The work path belongs to one running game, which keeps this file open as long as it uses the folder
+static int hWorkPathLock = -1;
+static char szWorkPathLock[_MAX_PATH + 1];
+static char szConfigWorkPath[CFG_MaxString + 1]; // the configured path, without a number
+
+static BOOL LockWorkPath(const char *szPath) {
+  if (SLen(szPath) + 5 > _MAX_PATH)
+    return FALSE;
+  sprintf(szWorkPathLock, "%s.lock", szPath);
+#ifdef _WIN32
+  hWorkPathLock = _sopen(szWorkPathLock, _O_RDWR | _O_CREAT | _O_NOINHERIT, _SH_DENYRW, _S_IREAD | _S_IWRITE);
+#else
+  hWorkPathLock = open(szWorkPathLock, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+  if (hWorkPathLock >= 0 && flock(hWorkPathLock, LOCK_EX | LOCK_NB) != 0) {
+    close(hWorkPathLock);
+    hWorkPathLock = -1;
+  }
+#endif
+  return hWorkPathLock >= 0;
+}
+
 BOOL C4ConfigNetwork::CreateWorkPath() {
+  ClearWorkPath();
   TruncateBackslash(WorkPath);
+  SCopy(WorkPath, szConfigWorkPath, CFG_MaxString);
+  // Another game on this computer uses the folder: Network2, Network3...
+  for (int i = 2; !LockWorkPath(WorkPath); i++) {
+    if (i > 99) {
+      printf("C4ConfigNetwork::CreateWorkPath: no free folder (errno=%d)\n", errno);
+      SCopy(szConfigWorkPath, WorkPath, CFG_MaxString);
+      return FALSE;
+    }
+    snprintf(WorkPath, sizeof(WorkPath), "%.*s%i", CFG_MaxString - 2, szConfigWorkPath, i);
+  }
   EraseItem(WorkPath);
   printf("C4ConfigNetwork::CreateWorkPath: WorkPath=%s\n", WorkPath);
   if (!CreateDirectory(WorkPath, NULL)) {
@@ -311,8 +349,16 @@ BOOL C4ConfigNetwork::CreateWorkPath() {
 }
 
 void C4ConfigNetwork::ClearWorkPath() {
+  // Not (or no longer) the folder of this game
+  if (hWorkPathLock < 0)
+    return;
   TruncateBackslash(WorkPath);
   EraseItem(WorkPath);
+  close(hWorkPathLock);
+  hWorkPathLock = -1;
+  EraseItem(szWorkPathLock);
+  // The number is not for the configuration
+  SCopy(szConfigWorkPath, WorkPath, CFG_MaxString);
   AppendBackslash(WorkPath);
 }
 
