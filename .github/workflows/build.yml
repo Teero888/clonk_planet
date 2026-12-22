@@ -11,9 +11,6 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
-env:
-  QT_VERSION: '6.11.2'
-
 jobs:
   linux:
     name: Linux
@@ -25,18 +22,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgl1-mesa-dev libglew-dev libglfw3-dev libfreetype-dev zlib1g-dev \
-            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-            libxcb-xinerama0 libxcb-shape0
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          host: linux
-          target: desktop
-          arch: linux_gcc_64
-          cache: true
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libglew-dev libglfw3-dev libfreetype-dev zlib1g-dev
 
       - name: Build
         run: |
@@ -82,7 +68,6 @@ jobs:
             mingw-w64-ucrt-x86_64-glew
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-zlib
-            mingw-w64-ucrt-x86_64-qt6-base
 
       - name: Build
         run: |

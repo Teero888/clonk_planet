@@ -1,12 +1,11 @@
-// Round trip test for launcher/src/GroupEdit: edits inside nested packed groups must keep every
+// Round trip test for launcher/app/GroupEdit: edits inside nested packed groups must keep every
 // other entry, the header (maker / original flag) and the entry order intact.
-#include "../launcher/src/GroupEdit.h"
+#include "GroupEdit.h"
 
-#include <QCoreApplication>
-#include <QDir>
-#include <QFile>
-#include <QTemporaryDir>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 static int failures = 0;
 #define CHECK(cond)                                                                                \
@@ -25,14 +24,17 @@ static std::vector<std::string> names(const C4Group &g) {
 }
 
 int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
     if (argc < 2) {
         std::printf("usage: %s <planet_data dir>\n", argv[0]);
         return 2;
     }
-    QTemporaryDir tmp;
-    QString easy = tmp.filePath("Easy.c4f");
-    QFile::copy(QDir(argv[1]).filePath("Easy.c4f"), easy);
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() /
+                         ("clonk_test_groupedit_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(tmp);
+    auto file = [&](const char *name) { return fromPath(tmp / name); };
+    const std::string easy = file("Easy.c4f");
+    fs::copy_file(fs::path(argv[1]) / "Easy.c4f", tmp / "Easy.c4f");
 
     C4Group before;
     CHECK(GroupEdit::open(ItemPath(easy), before));
@@ -69,11 +71,11 @@ int main(int argc, char **argv) {
     CHECK(names(gold_final) == names(gold_before));
 
     // copy a nested scenario out to a directory and into another group
-    CHECK(GroupEdit::copy(ItemPath(easy, {"Goldmine.c4s"}), ItemPath(tmp.path()), "Copy.c4s"));
+    CHECK(GroupEdit::copy(ItemPath(easy, {"Goldmine.c4s"}), ItemPath(fromPath(tmp)), "Copy.c4s"));
     C4Group copy;
-    CHECK(GroupEdit::open(ItemPath(tmp.filePath("Copy.c4s")), copy));
+    CHECK(GroupEdit::open(ItemPath(file("Copy.c4s")), copy));
     CHECK(copy.getFile("Scenario.txt") == gold_before.getFile("Scenario.txt"));
-    CHECK(GroupEdit::copy(ItemPath(tmp.filePath("Copy.c4s")), ItemPath(easy), "Copy2.c4s"));
+    CHECK(GroupEdit::copy(ItemPath(file("Copy.c4s")), ItemPath(easy), "Copy2.c4s"));
     CHECK(GroupEdit::readFile(ItemPath(easy, {"Copy2.c4s"}), "Scenario.txt") == gold_before.getFile("Scenario.txt"));
 
     // new group from scratch inside a nested group
@@ -82,18 +84,16 @@ int main(int argc, char **argv) {
     CHECK(GroupEdit::open(ItemPath(easy, {"Goldmine.c4s", "Sub.c4f"}), sub));
 
     // a directory copied into a group becomes a child group
-    QDir(tmp.path()).mkpath("Folder/Inner");
-    QFile inner(tmp.filePath("Folder/Inner/Note.txt"));
-    CHECK(inner.open(QIODevice::WriteOnly));
-    inner.write("hello");
-    inner.close();
-    CHECK(GroupEdit::copy(ItemPath(tmp.filePath("Folder")), ItemPath(easy, {"Goldmine.c4s"}), "Folder"));
+    fs::create_directories(tmp / "Folder/Inner");
+    std::ofstream(tmp / "Folder/Inner/Note.txt", std::ios::binary) << "hello";
+    CHECK(GroupEdit::copy(ItemPath(file("Folder")), ItemPath(easy, {"Goldmine.c4s"}), "Folder"));
     C4Group gold_dir;
     CHECK(GroupEdit::open(ItemPath(easy, {"Goldmine.c4s"}), gold_dir));
     CHECK(gold_dir.findEntry("Folder") && gold_dir.findEntry("Folder")->is_group);
     CHECK(GroupEdit::readFile(ItemPath(easy, {"Goldmine.c4s", "Folder", "Inner"}), "Note.txt") ==
           std::vector<uint8_t>({'h', 'e', 'l', 'l', 'o'}));
 
+    fs::remove_all(tmp);
     std::printf(failures ? "%d failures\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

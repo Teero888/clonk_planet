@@ -1,0 +1,154 @@
+// The options dialog offscreen with a scratch configuration: the pages of the sheet (developer
+// mode adds two), the values of the configuration in the controls, OK writing them back and
+// Cancel leaving them, the network page's host list, the keyboard page's blocks.
+#include "ComboBox.h"
+#include "Edit.h"
+#include "HotKey.h"
+#include "Launcher.h"
+#include "ListBox.h"
+#include "OptionsDialog.h"
+#include "Res.h"
+#include "TabControl.h"
+#include "Trackbar.h"
+#include "UpDown.h"
+#include "Window.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <unistd.h>
+
+static int failures = 0;
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                            \
+            ++failures;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+namespace fs = std::filesystem;
+using namespace ui;
+
+namespace {
+enum { PROGRAM, GRAPHICS, SOUND, KEYBOARD, GAMEPAD, NETWORK, EXTERN, DEVELOPER };
+
+bool checked(OptPage *p, int id) { return p->button(id) && p->button(id)->checkState() == 1; }
+} // namespace
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        std::printf("usage: test_options <launcher data dir> <planet data dir>\n");
+        return 2;
+    }
+    const fs::path tmp = fs::temp_directory_path() / ("clonk_test_options_" + std::to_string(getpid()));
+    fs::create_directories(tmp);
+    setenv("CLONK_CONFIG", (tmp / "clonk.ini").c_str(), 1);
+    App::init(true);
+    CHECK(res::load(argv[1], argv[2]));
+    CHECK(launcher::init(tmp.string()));
+    launcher::setCfg("Graphics\\SmokeLevel", "200");
+    launcher::setCfg("Graphics\\Resolution", "2");
+    launcher::setCfg("Sound\\RXSound", "1");
+    launcher::setCfg("General\\FEFontSize", "9");
+    launcher::setCfg("Network\\Active", "1");
+    launcher::setCfg("Network\\HostList", "alpha.example; ; beta.example");
+    launcher::setCfg("Network\\LocalName", "Tester");
+    launcher::setCfg("Controls\\Kbd1Key1", "81");
+    launcher::setCfg("Developer\\Active", "0");
+
+    Window owner({300, 200}, "owner");
+    {
+        // the sheet: six pages without developer mode, the tabs with their captions and icons
+        OptionsDialog dlg(&owner);
+        CHECK(dlg.pageCount() == 6 && dlg.tabs()->count() == 6);
+        CHECK(dlg.tabs()->item(NETWORK).text == res::str(50518) && dlg.tabs()->item(NETWORK).image == 13);
+        CHECK(dlg.activePage() == PROGRAM && dlg.page(PROGRAM)->isVisibleFlag() && !dlg.page(GRAPHICS)->isVisibleFlag());
+        // the pages fill the tab control's page area, the buttons below it
+        const Rect pane = dlg.tabs()->geometry();
+        CHECK(dlg.page(0)->geometry().left == pane.left + 2 && dlg.page(0)->geometry().bottom == pane.bottom - 2);
+        CHECK(dlg.button(IDOK)->geometry().top > pane.bottom && dlg.button(IDCANCEL)->geometry().right == pane.right);
+
+        // the values in the controls
+        OptPage *gfx = dlg.page(GRAPHICS);
+        CHECK(gfx->item<Trackbar>(2247)->pos() == 200 && gfx->item<Trackbar>(2247)->rangeMax() == 300);
+        CHECK(checked(gfx, 2216) && !checked(gfx, 2215));
+        OptPage *prog = dlg.page(PROGRAM);
+        CHECK(prog->item<UpDown>(2262)->pos() == 9 && prog->item<ComboBox>(2105)->currentText() == "Comic Sans MS");
+        OptPage *net = dlg.page(NETWORK);
+        ListBox *hosts = net->item<ListBox>(2197);
+        CHECK(hosts->count() == 2 && hosts->itemText(1) == "beta.example");
+        CHECK(net->item(2144)->text() == "Tester");
+
+        // a change on every kind of page
+        gfx->item<Trackbar>(2247)->setPos(120);
+        gfx->button(2215)->click(); // 640x480
+        OptPage *snd = dlg.page(SOUND);
+        snd->button(2084)->click(); // the game's sound effects off: the loops follow
+        CHECK(!checked(snd, 2084) && !snd->item(2085)->isEnabledFlag());
+        hosts->setCurSel(0);
+        net->button(2040)->click(); // Delete
+        CHECK(hosts->count() == 1 && hosts->itemText(0) == "beta.example");
+        net->item(2144)->setText("Te:st#er"); // the forbidden characters go
+        OptPage *kbd = dlg.page(KEYBOARD);
+        kbd->item<HotKey>(2112)->setHotKey('Z');
+        kbd->button(2036)->click(); // block 2 stores block 1
+        CHECK(kbd->item<HotKey>(2112)->hotKey() == 103); // block 2's first key: Num 7
+        prog->item<UpDown>(2262)->setPos(12);
+
+        // Ctrl+Tab goes to the next page with the tab sound
+        dlg.open();
+        KeyEvent tab;
+        tab.key = VK_TAB;
+        tab.mods = MOD_CONTROL;
+        dlg.injectKey(tab, true);
+        dlg.injectKey(tab, false);
+        CHECK(dlg.activePage() == GRAPHICS && dlg.page(GRAPHICS)->isVisibleFlag() && !dlg.page(PROGRAM)->isVisibleFlag());
+
+        dlg.button(IDOK)->click();
+    }
+    CHECK(launcher::cfg("Graphics\\SmokeLevel") == "120");
+    CHECK(launcher::cfg("Graphics\\Resolution") == "1");
+    CHECK(launcher::cfg("Sound\\RXSound") == "0");
+    CHECK(launcher::cfg("Network\\HostList") == "beta.example");
+    CHECK(launcher::cfg("Network\\LocalName") == "Tester");
+    CHECK(launcher::cfg("Controls\\Kbd1Key1") == "90");
+    CHECK(launcher::cfg("General\\FEFontSize") == "12");
+
+    {
+        // Cancel keeps the configuration; the planet symbol's Properties open the network page
+        OptionsDialog dlg(&owner, true);
+        CHECK(dlg.activePage() == NETWORK && dlg.page(NETWORK)->isVisibleFlag());
+        dlg.page(GRAPHICS)->item<Trackbar>(2247)->setPos(10);
+        dlg.page(NETWORK)->button(2075)->click(); // Active off: the other controls follow
+        CHECK(!dlg.page(NETWORK)->item(2197)->isEnabledFlag() && dlg.page(NETWORK)->item(2052)->isEnabledFlag());
+        dlg.button(IDCANCEL)->click();
+    }
+    CHECK(launcher::cfg("Graphics\\SmokeLevel") == "120");
+    CHECK(launcher::cfg("Network\\Active") == "1");
+
+    {
+        // developer mode: Extern and Developer
+        launcher::setCfg("Developer\\Active", "1");
+        launcher::setCfg("Explorer\\EditorUseShell", "1");
+        OptionsDialog dlg(&owner);
+        CHECK(dlg.pageCount() == 8 && dlg.tabs()->item(DEVELOPER).text == res::str(50504));
+        OptPage *ext = dlg.page(EXTERN);
+        CHECK(checked(ext, 2102) && !ext->item(2129)->isEnabledFlag()); // the shell: no editors
+        ext->button(2102)->click();
+        CHECK(ext->item(2129)->isEnabledFlag());
+        ext->item(2129)->setText("/usr/bin/editor");
+        dlg.page(DEVELOPER)->button(2079)->click(); // debug mode
+        dlg.button(IDOK)->click();
+    }
+    CHECK(launcher::cfg("Explorer\\EditorText") == "/usr/bin/editor" && launcher::cfg("Explorer\\EditorUseShell") == "0");
+    CHECK(launcher::cfg("General\\DebugMode") == "1");
+
+    App::shutdown();
+    fs::remove_all(tmp);
+    if (failures)
+        std::printf("%d check(s) failed\n", failures);
+    else
+        std::printf("all options checks passed\n");
+    return failures ? 1 : 0;
+}

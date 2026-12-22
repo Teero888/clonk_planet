@@ -1,43 +1,52 @@
 // Checks the tree order of the launcher's item model against the original's screenshots.
-#include "../launcher/src/ExplorerModel.h"
-#include "../launcher/src/LauncherRes.h"
+#include "Explorer.h"
+#include "Res.h"
 
-#include <QApplication>
-#include <QDir>
+#include <algorithm>
 #include <cstdio>
+#include <filesystem>
+
+using Titles = std::vector<std::string>;
 
 static int failures = 0;
 
-static QStringList titles(const ItemPath &group, const ExplorerContext &ctx) {
+static Titles titles(const ItemPath &group, const ExplorerContext &ctx) {
     std::vector<ExplorerItem> items = listExplorerItems(group, ctx);
     sortExplorerItems(items);
-    QStringList out;
+    Titles out;
     for (const auto &i : items)
-        out << i.title;
+        out.push_back(i.title);
     return out;
 }
 
-static void expect(const char *what, const QStringList &got, const QStringList &want) {
+static std::string join(const Titles &t) {
+    std::string out;
+    for (const std::string &s : t)
+        out += (out.empty() ? "" : ", ") + s;
+    return out;
+}
+
+static void expect(const char *what, const Titles &got, const Titles &want) {
     if (got != want) {
-        std::printf("FAIL %s\n  got:  %s\n  want: %s\n", what, qPrintable(got.join(", ")), qPrintable(want.join(", ")));
+        std::printf("FAIL %s\n  got:  %s\n  want: %s\n", what, join(got).c_str(), join(want).c_str());
         ++failures;
     }
 }
 
 int main(int argc, char **argv) {
-    QApplication app(argc, argv);
     if (argc < 3) {
         std::printf("usage: %s <planet_data dir> <launcher data dir>\n", argv[0]);
         return 2;
     }
-    const QString data = QDir(argv[1]).absolutePath();
-    LauncherRes::load(argv[2]);
+    const std::string data = fromPath(std::filesystem::absolute(argv[1]));
+    res::load(argv[2], argv[1]);
+    res::setLanguage("US");
     ExplorerContext ctx;
     ctx.data_dir = data;
 
     // MainPage.png: players, scenario folders, definition packs
-    QStringList root = titles(ItemPath(data), ctx);
-    root.removeAll("Savegames"); // not on the original CD
+    Titles root = titles(ItemPath(data), ctx);
+    root.erase(std::remove(root.begin(), root.end(), "Savegames"), root.end()); // not on the original CD
     expect("root", root, {"Joki", "Twonky", "Easy Worlds", "Far Worlds", "Hazard", "Knights", "Missions", "More Maps",
                           "Tutorial", "Worlds", "Hazard", "Knights", "Objects"});
     // MenuScenarioCastleDunkelfelsGreyedOutObjects.png: Easy Worlds sorted by title

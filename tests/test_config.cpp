@@ -1,6 +1,6 @@
 // clonk.ini: conversion of the old flat [Software] format, round trips keeping comments and order,
 // case insensitive names and the launcher merging its changes with values the engine wrote.
-#include "../launcher/src/ConfigManager.h"
+#include "../launcher/common/ConfigManager.h"
 
 #include <StdIniRegistry.h>
 

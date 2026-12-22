@@ -1,6 +1,6 @@
 # Clonk Planet Linux Port
 
-This is a port of Clonk Planet (originally released in 1999-2000 by RedWolf Design) to Linux (and any modern OS really). It includes the C4Engine and a Qt6-based launcher (thank you RedWolf that you published **ONLY** the engine source and not the launcher, so i had to create it from 0). All gameplay features work as far as I have tested, so playing normally should work fine. Things might be broken - if you find any crashes or other issues please open an issue.
+This is a port of Clonk Planet (originally released in 1999-2000 by RedWolf Design) to Linux (and any modern OS really). It includes the C4Engine and a launcher (thank you RedWolf that you published **ONLY** the engine source and not the launcher, so i had to create it from 0). All gameplay features work as far as I have tested, so playing normally should work fine. Things might be broken - if you find any crashes or other issues please open an issue.
 
 ## Screenshots
 <p align="center">
@@ -21,18 +21,18 @@ folder. Wine users can get it with `winetricks gmdls`. Without it the game runs 
 
 ## Building on Linux
 
-You need a C++17 compiler, CMake, OpenGL, GLFW3, GLEW, Freetype2, and Qt6 (Widgets and Network modules).
+You need a C++17 compiler, CMake, OpenGL, GLFW3, GLEW, Freetype2 and zlib.
 
 On Ubuntu/Debian:
 
 ```sh
-apt-get install cmake build-essential libgl1-mesa-dev libglew-dev libglfw3-dev libfreetype-dev qt6-base-dev
+apt-get install cmake build-essential libgl1-mesa-dev libglew-dev libglfw3-dev libfreetype-dev zlib1g-dev
 ```
 
 On Arch Linux:
 
 ```sh
-pacman -S --needed base-devel cmake glew glfw-x11 freetype2 qt6-base
+pacman -S --needed base-devel cmake glew glfw freetype2 zlib
 ```
 
 Build:
@@ -48,7 +48,7 @@ To run the tests: `ctest --test-dir build`
 Windows builds use the MinGW-w64 toolchain of [MSYS2](https://www.msys2.org/) (MSVC is not supported: the engine relies on the POSIX functions of MinGW). In the MSYS2 UCRT64 shell:
 
 ```sh
-pacman -S --needed zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,glfw,glew,freetype,zlib,qt6-base}
+pacman -S --needed zip mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,glfw,glew,freetype,zlib}
 cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```

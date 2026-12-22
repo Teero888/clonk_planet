@@ -85,54 +85,97 @@ endif()
 add_executable(masterserver masterserver/masterserver.cpp)
 target_link_libraries(masterserver PRIVATE ${MS_LIBS})
 
-option(CLONK_BUILD_LAUNCHER "Build the Qt launcher and its tests" ON)
+option(CLONK_BUILD_LAUNCHER "Build the launcher and its tests" ON)
 if(CLONK_BUILD_LAUNCHER)
-
-# Qt6 Launcher target
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-set(CMAKE_AUTORCC ON)
-
-find_package(Qt6 COMPONENTS Widgets Network REQUIRED)
-
-file(GLOB LAUNCHER_SRC_FILES CONFIGURE_DEPENDS
-    ${CMAKE_SOURCE_DIR}/launcher/src/*.cpp
-    ${CMAKE_SOURCE_DIR}/launcher/src/*.h
-)
-
-# Frontend sounds with miniaudio (shared with the tests), music with the engine's MIDI player
-add_library(launcher_miniaudio OBJECT standard/src/MiniAudio.cpp)
-add_executable(clonk_launcher ${LAUNCHER_SRC_FILES} standard/src/StdIniRegistry.cpp
-    standard/src/MidiPlayer.cpp $<TARGET_OBJECTS:launcher_miniaudio>)
-
-target_link_libraries(clonk_launcher PRIVATE Qt6::Widgets Qt6::Network ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
-if(WIN32)
-    target_link_libraries(clonk_launcher PRIVATE winmm)
-endif()
-add_dependencies(clonk_launcher planet_data_sync)
 
 # Copy launcher resource folders to build directory
 add_custom_target(launcher_resources_sync ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_BINARY_DIR}/data"
     COMMENT "Syncing launcher resources"
 )
-add_dependencies(clonk_launcher launcher_resources_sync)
+
+# The launcher's toolkit (launcher/ui): widgets drawn in software, windows with GLFW
+file(GLOB LAUNCHER_TOOLKIT_SRC_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/launcher/ui/*.cpp)
+add_library(launcher_toolkit STATIC ${LAUNCHER_TOOLKIT_SRC_FILES})
+target_include_directories(launcher_toolkit PUBLIC ${CMAKE_SOURCE_DIR}/launcher/ui PRIVATE ${FREETYPE_INCLUDE_DIRS})
+target_link_libraries(launcher_toolkit PUBLIC OpenGL::GL glfw ZLIB::ZLIB ${FREETYPE_LIBRARIES} Threads::Threads)
+if(WIN32)
+    target_link_libraries(launcher_toolkit PUBLIC shell32)
+endif()
+
+# The launcher: the app code is a library for the tests, the program is its main.cpp. Sounds with
+# miniaudio, music with the engine's MIDI player.
+file(GLOB LAUNCHER_APP_SRC_FILES CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/launcher/app/*.cpp
+    ${CMAKE_SOURCE_DIR}/launcher/common/*.cpp
+)
+list(FILTER LAUNCHER_APP_SRC_FILES EXCLUDE REGEX "/launcher/app/main\\.cpp$")
+add_library(launcher_app STATIC ${LAUNCHER_APP_SRC_FILES} standard/src/StdIniRegistry.cpp standard/src/MidiPlayer.cpp
+    standard/src/MiniAudio.cpp)
+target_include_directories(launcher_app PUBLIC ${CMAKE_SOURCE_DIR}/launcher/app ${CMAKE_SOURCE_DIR}/launcher/common)
+target_link_libraries(launcher_app PUBLIC launcher_toolkit ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(launcher_app PUBLIC ws2_32 winmm)
+endif()
+
+add_executable(clonk_launcher WIN32 launcher/app/main.cpp)
+if(WIN32)
+    target_sources(clonk_launcher PRIVATE launcher/app/launcher.rc)
+endif()
+target_link_libraries(clonk_launcher PRIVATE launcher_app)
+add_dependencies(clonk_launcher planet_data_sync launcher_resources_sync)
 
 # Tests (ctest --test-dir build)
 enable_testing()
-add_executable(test_groupedit tests/test_groupedit.cpp launcher/src/GroupEdit.cpp launcher/src/C4Group.cpp)
-target_link_libraries(test_groupedit PRIVATE Qt6::Core ZLIB::ZLIB)
+add_executable(test_groupedit tests/test_groupedit.cpp)
+target_link_libraries(test_groupedit PRIVATE launcher_app)
 add_test(NAME groupedit COMMAND test_groupedit "${CMAKE_SOURCE_DIR}/planet_data")
 
-add_executable(test_explorer tests/test_explorer.cpp launcher/src/ExplorerModel.cpp launcher/src/GroupEdit.cpp
-    launcher/src/C4Group.cpp launcher/src/C4TextDoc.cpp launcher/src/LauncherRes.cpp launcher/src/Utils.cpp
-    launcher/src/SoundPlayer.cpp $<TARGET_OBJECTS:launcher_miniaudio>)
-target_link_libraries(test_explorer PRIVATE Qt6::Widgets ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
+add_executable(test_explorer tests/test_explorer.cpp)
+target_link_libraries(test_explorer PRIVATE launcher_app)
 add_test(NAME explorer COMMAND test_explorer "${CMAKE_SOURCE_DIR}/planet_data" "${CMAKE_SOURCE_DIR}/launcher/data")
-set_tests_properties(explorer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-add_executable(test_config tests/test_config.cpp launcher/src/ConfigManager.cpp standard/src/StdIniRegistry.cpp)
+add_executable(test_config tests/test_config.cpp launcher/common/ConfigManager.cpp standard/src/StdIniRegistry.cpp)
 add_test(NAME config COMMAND test_config)
+
+add_executable(test_menu tests/test_menu.cpp)
+target_link_libraries(test_menu PRIVATE launcher_toolkit)
+add_test(NAME menu COMMAND test_menu "${CMAKE_SOURCE_DIR}/launcher/data/fonts/tahoma.ttf")
+
+# the toolkit's controls (POSIX processes in the test)
+if(UNIX)
+    add_executable(test_controls tests/test_controls.cpp)
+    target_link_libraries(test_controls PRIVATE launcher_toolkit)
+    add_test(NAME controls COMMAND test_controls "${CMAKE_SOURCE_DIR}/launcher/data/fonts/tahoma.ttf")
+endif()
+
+# the network watch against a local fake host (POSIX sockets in the test)
+if(UNIX)
+    add_executable(test_network tests/test_network.cpp)
+    target_link_libraries(test_network PRIVATE launcher_app)
+    add_test(NAME network COMMAND test_network "${CMAKE_SOURCE_DIR}/launcher/data")
+endif()
+
+# the options dialog with a scratch configuration (Comic Sans of planet_data for the skin)
+if(UNIX)
+    add_executable(test_options tests/test_options.cpp)
+    target_link_libraries(test_options PRIVATE launcher_app)
+    add_test(NAME options COMMAND test_options "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_SOURCE_DIR}/planet_data")
+endif()
+
+# the main window's actions on copies of the game's files
+if(UNIX)
+    add_executable(test_actions tests/test_actions.cpp)
+    target_link_libraries(test_actions PRIVATE launcher_app)
+    add_test(NAME actions COMMAND test_actions "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_SOURCE_DIR}/planet_data")
+endif()
+
+# the scenario dialogs, help, quick start (with a stand-in for the engine), splash
+if(UNIX)
+    add_executable(test_dialogs tests/test_dialogs.cpp)
+    target_link_libraries(test_dialogs PRIVATE launcher_app)
+    add_test(NAME dialogs COMMAND test_dialogs "${CMAKE_SOURCE_DIR}/launcher/data" "${CMAKE_SOURCE_DIR}/planet_data")
+endif()
 
 endif() # CLONK_BUILD_LAUNCHER
 
@@ -162,16 +205,10 @@ if(CLONK_BUILD_LAUNCHER)
     install(DIRECTORY launcher/data/ DESTINATION data)
 endif()
 
-# Make the folder self-contained: Qt plugins and the libraries that are not part of the system
+# Make the folder self-contained: the libraries that are not part of the system
 if(WIN32 OR (UNIX AND NOT APPLE))
-    set(CLONK_QT_PLUGIN_DIR "")
-    set(CLONK_QT_PLUGINS "")
-    if(CLONK_BUILD_LAUNCHER)
-        set(CLONK_QT_PLUGIN_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
-    endif()
     if(WIN32)
         set(CLONK_DEPLOY_WINDOWS TRUE)
-        set(CLONK_QT_PLUGINS "platforms/qwindows.dll")
         # the MinGW / MSYS2 directories with the DLLs (in order of preference)
         get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
         set(dll_dirs "${compiler_dir}")
@@ -183,14 +220,7 @@ if(WIN32 OR (UNIX AND NOT APPLE))
         set(CLONK_DEPLOY_SYSTEM_REGEXES ".*[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\].*")
     else()
         set(CLONK_DEPLOY_WINDOWS FALSE)
-        set(CLONK_QT_PLUGINS "platforms/libqxcb.so" "platforms/libqwayland*.so" "platforms/libqoffscreen.so"
-            "platforminputcontexts/libcomposeplatforminputcontextplugin.so" "platforminputcontexts/libibusplatforminputcontextplugin.so"
-            "xcbglintegrations/*.so" "wayland-shell-integration/*.so" "wayland-decoration-client/*.so"
-            "wayland-graphics-integration-client/*.so")
         set(CLONK_DEPLOY_SEARCH_DIRS "")
-        if(CLONK_BUILD_LAUNCHER)
-            set(CLONK_DEPLOY_SEARCH_DIRS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBS}")
-        endif()
         # Core libraries of every Linux desktop are left to the system
         set(system_libs
             ld-linux libc[.]so libm[.]so libmvec libdl[.]so libpthread[.]so librt[.]so libresolv[.]so
