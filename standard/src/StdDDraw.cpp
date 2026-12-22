@@ -8,6 +8,7 @@
 #include <thread>
 #include <algorithm>
 #include <math.h>
+#include <limits.h>
 
 struct CGLSurface {
   int w, h, pitch;
@@ -176,6 +177,14 @@ static void SyncSurfaceCPU(CGLSurface *surf) {
   }
 }
 
+// Blits are clipped on the back buffer and where the clipper has been applied to
+static bool HasClipper(CGLSurface *surf) { return surf->fClipped || (lpDDraw && surf == (CGLSurface *)lpDDraw->lpBack); }
+
+// Drawing is done in memory unless the surface's current picture is on the graphics card. The
+// landscape is drawn this way: the polygons, patterns and clipping are the original's to the pixel,
+// all players of a network game need the same landscape.
+static bool DrawInMemory(CGLSurface *surf) { return !surf->dirty_gpu || !surf->fbo; }
+
 static void DrawHardwareQuad(CGLSurface *src, CGLSurface *dst, int tx, int ty, int twdt, int thgt, int sx = 0, int sy = 0, int swdt = -1, int shgt = -1, bool useScissor = true, float angle = 0.0f,
                             bool fSrcColKey = true, GLuint program = 0, uint32_t color = 0) {
   if ((!src || !src->tex) && program != g_shaderProgramSolid)
@@ -202,27 +211,18 @@ static void DrawHardwareQuad(CGLSurface *src, CGLSurface *dst, int tx, int ty, i
   }
 
   if (useScissor && lpDDraw) {
-    int scX, scY, scW, scH;
-    if (dst && dst->fClipped) {
-      scX = std::max(0, lpDDraw->ClipX1); // Primary clipper
-      scY = std::max(0, lpDDraw->ClipY1);
-      scW = std::max(0, lpDDraw->ClipX2 - lpDDraw->ClipX1 + 1);
-      scH = std::max(0, lpDDraw->ClipY2 - lpDDraw->ClipY1 + 1);
-    } else {
-      scX = std::max(0, lpDDraw->ClipX1);
-      scY = std::max(0, lpDDraw->ClipY1);
-      scW = std::max(0, lpDDraw->ClipX2 - lpDDraw->ClipX1 + 1);
-      scH = std::max(0, lpDDraw->ClipY2 - lpDDraw->ClipY1 + 1);
-    }
+    int w, h;
+    if (dst) {
+      w = dst->w;
+      h = dst->h;
+    } else
+      glfwGetFramebufferSize(g_window, &w, &h);
+    // The clip values reach from INT_MIN to INT_MAX if there is no clipper
+    int scX = std::max(0, lpDDraw->ClipX1), scY = std::max(0, lpDDraw->ClipY1);
+    int scW = std::max(0, std::min(w - 1, lpDDraw->ClipX2) - scX + 1), scH = std::max(0, std::min(h - 1, lpDDraw->ClipY2) - scY + 1);
 
     glEnable(GL_SCISSOR_TEST);
-    if (dst) {
-      glScissor(scX, scY, scW, scH);
-    } else {
-      int w, h;
-      glfwGetFramebufferSize(g_window, &w, &h);
-      glScissor(scX, h - scY - scH, scW, scH);
-    }
+    glScissor(scX, dst ? scY : h - scY - scH, scW, scH);
   } else {
     glDisable(GL_SCISSOR_TEST);
   }
@@ -325,9 +325,8 @@ CStdDDraw::~CStdDDraw() {
 }
 
 void CStdDDraw::Default() {
-  ClipX1 = ClipY1 = 0;
-  ClipX2 = 800;
-  ClipY2 = 600;
+  ClipX1 = ClipY1 = StoreClipX1 = StoreClipY1 = INT_MIN;
+  ClipX2 = ClipY2 = StoreClipX2 = StoreClipY2 = INT_MAX;
 }
 
 void CStdDDraw::Clear() {
@@ -510,17 +509,15 @@ BOOL CStdDDraw::SetPrimaryClipper(int iX1, int iY1, int iX2, int iY2) {
   return TRUE;
 }
 BOOL CStdDDraw::SubPrimaryClipper(int iX1, int iY1, int iX2, int iY2) {
-  ClipX1 = std::max(ClipX1, iX1);
-  ClipY1 = std::max(ClipY1, iY1);
-  ClipX2 = std::min(ClipX2, iX2);
-  ClipY2 = std::min(ClipY2, iY2);
-  return TRUE;
+  // Store current primary clipper
+  GetPrimaryClipper(StoreClipX1, StoreClipY1, StoreClipX2, StoreClipY2);
+  // Set sub primary clipper
+  return SetPrimaryClipper(std::max(iX1, StoreClipX1), std::max(iY1, StoreClipY1), std::min(iX2, StoreClipX2), std::min(iY2, StoreClipY2));
 }
-BOOL CStdDDraw::RestorePrimaryClipper() { return TRUE; }
+BOOL CStdDDraw::RestorePrimaryClipper() { return SetPrimaryClipper(StoreClipX1, StoreClipY1, StoreClipX2, StoreClipY2); }
 BOOL CStdDDraw::NoPrimaryClipper() {
-  ClipX1 = ClipY1 = 0;
-  ClipX2 = 4096;
-  ClipY2 = 4096;
+  ClipX1 = ClipY1 = INT_MIN;
+  ClipX2 = ClipY2 = INT_MAX;
   return TRUE;
 }
 
@@ -662,7 +659,7 @@ void CStdDDraw::SurfaceShiftColorRange(SURFACE sfcSfc, int iRngLo, int iRngHi, i
   SyncSurfaceCPU(s);
   for (int i = 0; i < s->pitch * s->h; i++) {
     if (Inside((int)s->bits[i], iRngLo, iRngHi)) {
-      s->bits[i] = (BYTE)BoundBy((int)s->bits[i] + iShift, 0, 255);
+      s->bits[i] += iShift; // wraps around as in the original
     }
   }
   s->dirty_cpu = true;
@@ -697,7 +694,7 @@ BOOL CStdDDraw::Blit(SURFACE sfcSource, int fx, int fy, int fwdt, int fhgt, SURF
   CGLSurface *dst = (CGLSurface *)sfcTarget;
   if (twdt <= 0 || thgt <= 0) return FALSE;
 
-  DrawHardwareQuad(src, dst, tx, ty, twdt, thgt, fx, fy, fwdt, fhgt, true, 0.0f, fSrcColKey != 0, g_shaderProgramBlit);
+  DrawHardwareQuad(src, dst, tx, ty, twdt, thgt, fx, fy, fwdt, fhgt, HasClipper(dst), 0.0f, fSrcColKey != 0, g_shaderProgramBlit);
   return TRUE;
 }
 
@@ -707,7 +704,7 @@ BOOL CStdDDraw::BlitRotate(SURFACE sfcSource, int fx, int fy, int fwdt, int fhgt
   CGLSurface *src = (CGLSurface *)sfcSource;
   CGLSurface *dst = (CGLSurface *)sfcTarget;
 
-  DrawHardwareQuad(src, dst, tx, ty, twdt, thgt, fx, fy, fwdt, fhgt, true, (float)iAngle / 100.0f, true, g_shaderProgramBlit);
+  DrawHardwareQuad(src, dst, tx, ty, twdt, thgt, fx, fy, fwdt, fhgt, HasClipper(dst), (float)iAngle / 100.0f, true, g_shaderProgramBlit);
   return TRUE;
 }
 
@@ -723,36 +720,42 @@ BOOL CStdDDraw::BlitSurface(SURFACE sfcSurface, SURFACE sfcTarget, int tx, int t
 }
 
 BOOL CStdDDraw::BlitSurfaceTile(SURFACE sfcSurface, SURFACE sfcTarget, int iToX, int iToY, int iToWdt, int iToHgt, int iOffsetX, int iOffsetY, BOOL fSrcColKey) {
-  int sw, sh;
-  if (!GetSurfaceSize(sfcSurface, sw, sh))
+  int iSourceWdt, iSourceHgt;
+  if (!sfcTarget || !GetSurfaceSize(sfcSurface, iSourceWdt, iSourceHgt))
     return FALSE;
-
   CGLSurface *src = (CGLSurface *)sfcSurface;
   CGLSurface *dst = (CGLSurface *)sfcTarget;
-  if (!src || !dst) return FALSE;
-
-  // GPU tile blit would require a different shader or sampler settings.
-  // For now, keep it on CPU or implement better.
-  SyncSurfaceCPU(src);
-  SyncSurfaceCPU(dst);
-
-  for (int y = 0; y < iToHgt; y++) {
-    int ty = iToY + y;
-    int sy = (y + iOffsetY) % sh;
-    if (sy < 0) sy += sh;
-    for (int x = 0; x < iToWdt; x++) {
-      int tx = iToX + x;
-      int sx = (x + iOffsetX) % sw;
-      if (sx < 0) sx += sw;
-
-      uint8_t c = src->bits[sy * src->pitch + sx];
-      if (!fSrcColKey || c != 0) {
-        if (tx >= 0 && tx < dst->w && ty >= 0 && ty < dst->h)
-          dst->bits[ty * dst->pitch + tx] = c;
-      }
+  bool fMemory = DrawInMemory(dst) && !HasClipper(dst);
+  if (fMemory)
+    SyncSurfaceCPU(src);
+  // Vertical blits
+  for (int iY = iToY + iOffsetY; iY < iToY + iToHgt - 1; iY += iSourceHgt)
+    if (iY + iSourceHgt >= iToY) {
+      // Vertical blit size
+      int iBlitY = std::max(iToY - iY, 0), iBlitHgt = std::min(iSourceHgt, iToY + iToHgt - 1 - iY + 1) - iBlitY;
+      // Horizontal blits
+      for (int iX = iToX + iOffsetX; iX < iToX + iToWdt - 1; iX += iSourceWdt)
+        if (iX + iSourceWdt >= iToX) {
+          // Horizontal blit size
+          int iBlitX = std::max(iToX - iX, 0), iBlitWdt = std::min(iSourceWdt, iToX + iToWdt - 1 - iX + 1) - iBlitX;
+          if (iBlitWdt <= 0 || iBlitHgt <= 0)
+            continue;
+          if (!fMemory) {
+            if (!Blit(sfcSurface, iBlitX, iBlitY, iBlitWdt, iBlitHgt, sfcTarget, iX + iBlitX, iY + iBlitY, iBlitWdt, iBlitHgt, fSrcColKey))
+              return FALSE;
+            continue;
+          }
+          for (int cy = iBlitY; cy < iBlitY + iBlitHgt; cy++)
+            for (int cx = iBlitX; cx < iBlitX + iBlitWdt; cx++) {
+              int tx = iX + cx, ty = iY + cy;
+              BYTE c = src->bits[cy * src->pitch + cx];
+              if ((c || !fSrcColKey) && tx >= 0 && tx < dst->w && ty >= 0 && ty < dst->h)
+                dst->bits[ty * dst->pitch + tx] = c;
+            }
+        }
     }
-  }
-  dst->dirty_cpu = true;
+  if (fMemory)
+    dst->dirty_cpu = true;
   return TRUE;
 }
 
@@ -767,6 +770,8 @@ BOOL CStdDDraw::StringOut(const char *szText, SURFACE sfcDest, int iTx, int iTy,
 
 BOOL CStdDDraw::SetPixel(SURFACE sfcDest, int tx, int ty, BYTE col) {
   if (!sfcDest)
+    return FALSE;
+  if (!Inside(tx, ClipX1, ClipX2) || !Inside(ty, ClipY1, ClipY2))
     return FALSE;
   CGLSurface *dst = (CGLSurface *)sfcDest;
   SyncSurfaceCPU(dst);
@@ -793,8 +798,8 @@ void CStdDDraw::DrawBox(SURFACE sfcDest, int x1, int y1, int x2, int y2, BYTE co
     return;
   CGLSurface *dst = (CGLSurface *)sfcDest;
   if (x2 < x1 || y2 < y1) return;
-  
-  if (Pattern) {
+
+  if (Pattern || DrawInMemory(dst)) {
     SyncSurfaceCPU(dst);
     if (x1 < std::max(0, ClipX1)) x1 = std::max(0, ClipX1);
     if (x2 > std::min(dst->w - 1, ClipX2)) x2 = std::min(dst->w - 1, ClipX2);
@@ -805,7 +810,9 @@ void CStdDDraw::DrawBox(SURFACE sfcDest, int x1, int y1, int x2, int y2, BYTE co
     for (int y = y1; y <= y2; y++) {
       uint8_t *pLine = dst->bits + y * dst->pitch;
       uint8_t *bypPatLine;
-      if (PatQuickMod) {
+      if (!Pattern) {
+        memset(pLine + x1, col, x2 - x1 + 1);
+      } else if (PatQuickMod) {
         bypPatLine = Pattern + PatWdt * (y & PatHgtMod);
         for (int x = x1; x <= x2; x++) {
           pLine[x] = col + bypPatLine[x & PatWdtMod];
@@ -845,13 +852,9 @@ void CStdDDraw::DrawBoxColorTable(SURFACE sfcDest, int x1, int y1, int x2, int y
 }
 
 void CStdDDraw::DrawCircle(SURFACE sfcDest, int x, int y, int r, BYTE col) {
-  if (!sfcDest)
-    return;
-  for (int i = 0; i < 360; i++) {
-    double angle = i * 3.14159265 / 180.0;
-    int px = x + (int)(r * cos(angle));
-    int py = y + (int)(r * sin(angle));
-    SetPixel(sfcDest, px, py, col);
+  for (int ycnt = -r; ycnt < r; ycnt++) {
+    int lwdt = (int)sqrt((double)(r * r - ycnt * ycnt));
+    DrawHorizontalLine(sfcDest, x - lwdt, x + lwdt - 1, y + ycnt, col);
   }
 }
 
@@ -902,61 +905,184 @@ void CStdDDraw::DrawInline(SURFACE sfcDest, int iX1, int iY1, int iX2, int iY2, 
   dst->dirty_cpu = true;
 }
 
-BOOL CStdDDraw::DrawLine(SURFACE sfcTarget, int x1, int y1, int x2, int y2, BYTE byCol) {
-  int dx = abs(x2 - x1);
-  int dy = abs(y2 - y1);
-  int sx = (x1 < x2) ? 1 : -1;
-  int sy = (y1 < y2) ? 1 : -1;
-  int err = dx - dy;
+// Target of the running DrawLine for its callback
+static SURFACE DLineSurface = NULL;
 
-  while (true) {
-    SetPixel(sfcTarget, x1, y1, byCol);
-    if (x1 == x2 && y1 == y2)
-      break;
-    int e2 = 2 * err;
-    if (e2 > -dy) {
-      err -= dy;
-      x1 += sx;
-    }
-    if (e2 < dx) {
-      err += dx;
-      y1 += sy;
-    }
-  }
+static BOOL DLineSPix(int x, int y, int col) {
+  lpDDraw->SetPixel(DLineSurface, x, y, (BYTE)col);
   return TRUE;
 }
 
-BOOL CStdDDraw::DrawPolygon(SURFACE sfcTarget, int iNum, int *ipVtx, int iCol) {
-  if (iNum < 3 || !sfcTarget)
+BOOL CStdDDraw::DrawLine(SURFACE sfcTarget, int x1, int y1, int x2, int y2, BYTE byCol) {
+  if (!sfcTarget)
     return FALSE;
-  CGLSurface *dst = (CGLSurface *)sfcTarget;
-  SyncSurfaceCPU(dst);
-  int top = dst->h, bottom = 0;
-  for (int i = 0; i < iNum; i++) {
-    if (ipVtx[i * 2 + 1] < top)
-      top = ipVtx[i * 2 + 1];
-    if (ipVtx[i * 2 + 1] > bottom)
-      bottom = ipVtx[i * 2 + 1];
-  }
-  top = std::max(0, top);
-  bottom = std::min(dst->h - 1, bottom);
+  DLineSurface = sfcTarget;
+  ForLine(x1, y1, x2, y2, &DLineSPix, byCol);
+  return TRUE;
+}
 
-  for (int y = top; y <= bottom; y++) {
-    std::vector<int> nodes;
-    int j = iNum - 1;
-    for (int i = 0; i < iNum; i++) {
-      if ((ipVtx[i * 2 + 1] < y && ipVtx[j * 2 + 1] >= y) || (ipVtx[j * 2 + 1] < y && ipVtx[i * 2 + 1] >= y)) {
-        nodes.push_back(ipVtx[i * 2] + (y - ipVtx[i * 2 + 1]) * (ipVtx[j * 2] - ipVtx[i * 2]) / (ipVtx[j * 2 + 1] - ipVtx[i * 2 + 1]));
-      }
-      j = i;
+/* Polygon drawing code extracted from ALLEGRO by Shawn Hargreaves */
+
+struct CPolyEdge // An edge for the polygon drawer
+{
+  int y;                  // Current (starting at the top) y position
+  int bottom;             // bottom y position of this edge
+  int x;                  // Fixed point x position
+  int dx;                 // Fixed point x gradient
+  int w;                  // Width of line segment
+  struct CPolyEdge *prev; // Doubly linked list
+  struct CPolyEdge *next;
+};
+
+#define POLYGON_FIX_SHIFT 16
+
+static void fill_edge_structure(CPolyEdge *edge, int *i1, int *i2) {
+  if (i2[1] < i1[1]) // Swap
+  {
+    int *t = i1;
+    i1 = i2;
+    i2 = t;
+  }
+  edge->y = i1[1];
+  edge->bottom = i2[1] - 1;
+  edge->dx = ((i2[0] - i1[0]) << POLYGON_FIX_SHIFT) / (i2[1] - i1[1]);
+  edge->x = (i1[0] << POLYGON_FIX_SHIFT) + (1 << (POLYGON_FIX_SHIFT - 1)) - 1;
+  edge->prev = NULL;
+  edge->next = NULL;
+  if (edge->dx < 0)
+    edge->x += Min(edge->dx + (1 << POLYGON_FIX_SHIFT), 0);
+  edge->w = Max(Abs(edge->dx) - (1 << POLYGON_FIX_SHIFT), 0);
+}
+
+static CPolyEdge *add_edge(CPolyEdge *list, CPolyEdge *edge, int sort_by_x) {
+  CPolyEdge *pos = list;
+  CPolyEdge *prev = NULL;
+  if (sort_by_x) {
+    while ((pos) && (pos->x + pos->w / 2 < edge->x + edge->w / 2)) {
+      prev = pos;
+      pos = pos->next;
     }
-    std::sort(nodes.begin(), nodes.end());
-    for (size_t i = 0; i < nodes.size(); i += 2) {
-      if (i + 1 >= nodes.size())
-        break;
-      DrawHorizontalLine(sfcTarget, nodes[i], nodes[i + 1], y, iCol);
+  } else {
+    while ((pos) && (pos->y < edge->y)) {
+      prev = pos;
+      pos = pos->next;
     }
   }
+  edge->next = pos;
+  edge->prev = prev;
+  if (pos)
+    pos->prev = edge;
+  if (prev) {
+    prev->next = edge;
+    return list;
+  } else
+    return edge;
+}
+
+static CPolyEdge *remove_edge(CPolyEdge *list, CPolyEdge *edge) {
+  if (edge->next)
+    edge->next->prev = edge->prev;
+  if (edge->prev) {
+    edge->prev->next = edge->next;
+    return list;
+  } else
+    return edge->next;
+}
+
+// Global polygon quick buffer
+const int QuickPolyBufSize = 20;
+CPolyEdge QuickPolyBuf[QuickPolyBufSize];
+
+BOOL CStdDDraw::DrawPolygon(SURFACE sfcTarget, int iNum, int *ipVtx, int iCol) {
+
+  // Variables for polygon drawer
+  int c, x1, x2, y;
+  int top = INT_MAX;
+  int bottom = INT_MIN;
+  int *i1, *i2;
+  CPolyEdge *edge, *next_edge, *edgebuf;
+  CPolyEdge *active_edges = NULL;
+  CPolyEdge *inactive_edges = NULL;
+  BOOL use_qpb = FALSE;
+
+  // Poly Buf
+  if (iNum <= QuickPolyBufSize) {
+    edgebuf = QuickPolyBuf;
+    use_qpb = TRUE;
+  } else if (!(edgebuf = new CPolyEdge[iNum])) {
+    return FALSE;
+  }
+
+  // Fill the edge table
+  edge = edgebuf;
+  i1 = ipVtx;
+  i2 = ipVtx + (iNum - 1) * 2;
+  for (c = 0; c < iNum; c++) {
+    if (i1[1] != i2[1]) {
+      fill_edge_structure(edge, i1, i2);
+      if (edge->bottom >= edge->y) {
+        if (edge->y < top)
+          top = edge->y;
+        if (edge->bottom > bottom)
+          bottom = edge->bottom;
+        inactive_edges = add_edge(inactive_edges, edge, FALSE);
+        edge++;
+      }
+    }
+    i2 = i1;
+    i1 += 2;
+  }
+
+  // For each scanline in the polygon...
+  for (c = top; c <= bottom; c++) {
+    // Check for newly active edges
+    edge = inactive_edges;
+    while ((edge) && (edge->y == c)) {
+      next_edge = edge->next;
+      inactive_edges = remove_edge(inactive_edges, edge);
+      active_edges = add_edge(active_edges, edge, TRUE);
+      edge = next_edge;
+    }
+
+    // Draw horizontal line segments
+    edge = active_edges;
+    while ((edge) && (edge->next)) {
+      x1 = edge->x >> POLYGON_FIX_SHIFT;
+      x2 = (edge->next->x + edge->next->w) >> POLYGON_FIX_SHIFT;
+      y = c;
+      DrawHorizontalLine(sfcTarget, x1, x2, y, iCol);
+      edge = edge->next->next;
+    }
+
+    // Update edges, sorting and removing dead ones
+    edge = active_edges;
+    while (edge) {
+      next_edge = edge->next;
+      if (c >= edge->bottom) {
+        active_edges = remove_edge(active_edges, edge);
+      } else {
+        edge->x += edge->dx;
+        while ((edge->prev) && (edge->x + edge->w / 2 < edge->prev->x + edge->prev->w / 2)) {
+          if (edge->next)
+            edge->next->prev = edge->prev;
+          edge->prev->next = edge->next;
+          edge->next = edge->prev;
+          edge->prev = edge->prev->prev;
+          edge->next->prev = edge;
+          if (edge->prev)
+            edge->prev->next = edge;
+          else
+            active_edges = edge;
+        }
+      }
+      edge = next_edge;
+    }
+  }
+
+  // Clear scratch memory
+  if (!use_qpb)
+    delete[] edgebuf;
+
   return TRUE;
 }
 

@@ -28,6 +28,13 @@ BOOL SetWorkingDirectory(const char *szPath) { return (chdir(szPath) == 0); }
 
 //--------------------------------- Path & Filename --------------------------------------------------------------------------------------------------------
 
+void PathToNetwork(char *szPath) { SReplaceChar(szPath, '/', '\\'); }
+
+void PathFromNetwork(char *szPath) {
+  if (Backslash != '\\')
+    SReplaceChar(szPath, '\\', Backslash);
+}
+
 // Return pointer to position after last backslash.
 
 char *GetFilename(const char *szPath) {

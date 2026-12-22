@@ -10,6 +10,12 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <errno.h>
+#endif
+
+// A closed connection must give an error, not the signal SIGPIPE which would end the program
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
 #endif
 
 #include <StdNet.h>
@@ -63,11 +69,28 @@ void StdNetClose(StdNetSocket hSocket) {
 }
 
 int StdNetSend(StdNetSocket hSocket, const void *pData, int iSize) {
-  return send(hSocket, (const char *)pData, iSize, 0);
+  int iSent = 0;
+  while (iSent < iSize) {
+    int iResult = send(hSocket, (const char *)pData + iSent, iSize - iSent, MSG_NOSIGNAL);
+#ifndef _WIN32
+    if (iResult < 0 && errno == EINTR) continue;
+#endif
+    if (iResult <= 0) return -1;
+    iSent += iResult;
+  }
+  return iSent;
 }
 
 int StdNetRecv(StdNetSocket hSocket, void *pData, int iSize) {
-  return recv(hSocket, (char *)pData, iSize, 0);
+  int iResult;
+  do
+    iResult = recv(hSocket, (char *)pData, iSize, 0);
+#ifdef _WIN32
+  while (false);
+#else
+  while (iResult < 0 && errno == EINTR);
+#endif
+  return iResult;
 }
 
 bool StdNetLocalAddress(StdNetSocket hSocket, char *szBuffer, int iBufferSize) {

@@ -7,6 +7,7 @@
 #include "TextDoc.h"
 #include "Window.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -188,8 +189,8 @@ struct NetWatchState {
     return count;
   }
 
-  // Compatibility with the repo's masterserver/masterserver.cpp, which does not implement
-  // action=status / action=list: its game list is an HTML page at the script path with links
+  // Compatibility with older versions of the repo's masterserver/masterserver.cpp without
+  // action=status / action=list: their game list is an HTML page at the script path with links
   // /file/<ip>/<filename>. Returns -1 if that page is not available.
   int retrieveHtmlList(NetHttp &http) {
     NetHttpMessage page;
@@ -570,6 +571,7 @@ bool Network::readReference(const ItemPath &scenario, NetReference &out) {
   for (std::string *s : {&out.title, &out.host_name, &out.host_address, &out.filename})
     if (s->size() >= 2 && s->front() == '"' && s->back() == '"')
       *s = s->substr(1, s->size() - 2);
+  std::replace(out.filename.begin(), out.filename.end(), '\\', '/'); // Windows path in references
   return true;
 }
 

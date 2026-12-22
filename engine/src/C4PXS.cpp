@@ -43,7 +43,7 @@ void C4PXS::Execute() {
   ydir += fixtof(GravAccel);
 
   // Speed bounds
-  double maxspeed = (double)Game.Material.Map[Mat].MaxAirSpeed / 10.0;
+  double maxspeed = (double)Game.Material.Map[Mat].MaxAirSpeed * 0.1;
   if (xdir < -maxspeed)
     xdir = -maxspeed;
   if (xdir > +maxspeed)
@@ -53,8 +53,8 @@ void C4PXS::Execute() {
   if (ydir > +maxspeed)
     ydir = +maxspeed;
 
-  // Movement target
-  double wdrift = (double)Game.Weather.GetWind((int)x, (int)y) / 20.0 * (double)Game.Material.Map[Mat].WindDrift / 100.0;
+  // Movement target (network games: same order and constants as in the original)
+  double wdrift = (double)Game.Weather.GetWind((int)x, (int)y) * (double)Game.Material.Map[Mat].WindDrift * 0.0005;
 
   double ctcox = x + xdir + wdrift;
   double ctcoy = y + ydir;
@@ -225,8 +225,12 @@ void C4PXSSystem::Draw(C4FacetEx &cgo) {
 
 void C4PXSSystem::Cast(int mat, int num, int tx, int ty, int level) {
   int cnt;
-  for (cnt = 0; cnt < num; cnt++)
-    Create(mat, tx, ty, (float)(Random(level + 1) - level / 2) / 10.0, (float)(Random(level + 1) - level) / 10.0);
+  for (cnt = 0; cnt < num; cnt++) {
+    // Order of the random numbers as in the original (last parameter first)
+    double ydir = (Random(level + 1) - level) * 0.1;
+    double xdir = (Random(level + 1) - level / 2) * 0.1;
+    Create(mat, tx, ty, xdir, ydir);
+  }
 }
 
 BOOL C4PXSSystem::Save(C4Group &hGroup) {

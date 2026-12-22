@@ -126,14 +126,14 @@ void C4Command::Default() {
   Next = NULL;
 }
 
-BOOL ObjectAddWaypoint(int iX, int iY, int iTransferTarget, intptr_t ipObject) {
+BOOL ObjectAddWaypoint(int iX, int iY, intptr_t iTransferTarget, intptr_t ipObject) {
   C4Object *cObj = (C4Object *)ipObject;
   if (!cObj)
     return FALSE;
 
   // Transfer waypoint
   if (iTransferTarget)
-    return cObj->AddCommand(C4CMD_Transfer, (C4Object *)(intptr_t)iTransferTarget, iX, iY, 0, NULL, FALSE);
+    return cObj->AddCommand(C4CMD_Transfer, (C4Object *)iTransferTarget, iX, iY, 0, NULL, FALSE);
 
   // Solid offset
   AdjustSolidOffset(iX, iY, cObj->Shape.Wdt / 2, cObj->Shape.Hgt / 2);
@@ -867,7 +867,7 @@ void C4Command::Throw() {
       iDir = -1;
 
     // Find throwing position
-    intptr_t lx = 0, ly = 0;
+    int lx = 0, ly = 0;
     FIXED pthrow = ftofix(4.0 * (float)cObj->GetPhysical()->Throw / (float)C4MaxPhysical);
     int iHeight = cObj->Shape.Hgt;
     if (!FindThrowingPosition(Tx, Ty, pthrow * iDir, -pthrow, iHeight, lx, ly))
@@ -1044,7 +1044,7 @@ void C4Command::Get() {
   // Target in solid: dig out
   if (!Target->Contained && (Target->OCF & OCF_InSolid)) {
     // Check for closest free position
-    intptr_t lx = Target->x, ly = Target->y;
+    int lx = Target->x, ly = Target->y;
     // Find all-closest dig-out position
     if (!FindClosestFree(lx, ly, -120, +120, -1, -1))
     // None found
@@ -1054,7 +1054,7 @@ void C4Command::Get() {
     }
     int iX = lx, iY = ly;
     // Check good-angle left/right dig-out position
-    intptr_t lx2 = Target->x, ly2 = Target->y;
+    int lx2 = Target->x, ly2 = Target->y;
     if (FindClosestFree(lx2, ly2, -140, +140, -40, +40))
       // Use good-angle position if it's not way worse
       if (Distance(Target->x, Target->y, lx2, ly2) < 10 * Distance(Target->x, Target->y, iX, iY)) {
@@ -1355,12 +1355,12 @@ void C4Command::Put() {
         int iTy = Target->y + Target->Def->Collection.y + Target->Def->Collection.Hgt / 2;
         FIXED pthrow = ftofix(4.0 * (float)cObj->GetPhysical()->Throw / (float)C4MaxPhysical);
         int iHeight = cObj->Shape.Hgt;
-        intptr_t lx = 0, ly = 0;
+        int lx = 0, ly = 0;
         int iObjDist = Distance(cObj->x, cObj->y, Target->x, Target->y);
-        if ((FindThrowingPosition(iTx, iTy, pthrow, -pthrow, iHeight, lx, ly) && (Distance((int)lx, (int)ly, cObj->x, cObj->y) < iObjDist)) ||
-            (FindThrowingPosition(iTx, iTy, pthrow * -1, -pthrow, iHeight, lx, ly) && (Distance((int)lx, (int)ly, cObj->x, cObj->y) < iObjDist))) {
+        if ((FindThrowingPosition(iTx, iTy, pthrow, -pthrow, iHeight, lx, ly) && (Distance(lx, ly, cObj->x, cObj->y) < iObjDist)) ||
+            (FindThrowingPosition(iTx, iTy, pthrow * -1, -pthrow, iHeight, lx, ly) && (Distance(lx, ly, cObj->x, cObj->y) < iObjDist))) {
           // Throw
-          cObj->AddCommand(C4CMD_Throw, Target2, (int)lx, (int)ly, 5);
+          cObj->AddCommand(C4CMD_Throw, Target2, iTx, iTy, 5);
           return;
         }
       }
@@ -1632,7 +1632,7 @@ void C4Command::Construct() {
 
   // No construction site specified: find one
   if ((Tx == 0) && (Ty == 0)) {
-    intptr_t lx = cObj->x, ly = cObj->y;
+    int lx = cObj->x, ly = cObj->y;
     if (!FindConSiteSpot(lx, ly, pDef->Shape.Wdt, pDef->Shape.Hgt, pDef->Category, 20))
     // No site found: fail
     {

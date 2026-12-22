@@ -137,9 +137,9 @@ C4CompilerValue C4CR_Scenario[] = {
     {"Landscape", C4CV_Section, 0, 0},
     {"ExactLandscape", C4CV_Integer, offsC4S(Landscape.ExactLandscape), 1},
     {"Vegetation", C4CV_IdList, offsC4S(Landscape.Vegetation), 0},
-    {"VegetationLevel", C4CV_Integer, offsC4S(Landscape.VegLevel), 4},
+    {"VegetationLevel", C4CV_Integer, offsC4S(Landscape.VegLevel), 2},
     {"InEarth", C4CV_IdList, offsC4S(Landscape.InEarth), 0},
-    {"InEarthLevel", C4CV_Integer, offsC4S(Landscape.InEarthLevel), 4},
+    {"InEarthLevel", C4CV_Integer, offsC4S(Landscape.InEarthLevel), 2},
     {"Sky", C4CV_String, offsC4S(Landscape.SkyDef), C4MaxDefString},
     {"SkyFade", C4CV_Integer, offsC4S(Landscape.SkyDefFade), 6},
     {"NoSky", C4CV_Integer, offsC4S(Landscape.NoSky), 1},
@@ -148,19 +148,19 @@ C4CompilerValue C4CR_Scenario[] = {
     {"LeftOpen", C4CV_Integer, offsC4S(Landscape.LeftOpen), 1},
     {"RightOpen", C4CV_Integer, offsC4S(Landscape.RightOpen), 1},
     {"AutoScanSideOpen", C4CV_Integer, offsC4S(Landscape.AutoScanSideOpen), 1},
-    {"MapWidth", C4CV_Integer, offsC4S(Landscape.MapWdt), 4},
-    {"MapHeight", C4CV_Integer, offsC4S(Landscape.MapHgt), 4},
+    {"MapWidth", C4CV_Integer, offsC4S(Landscape.MapWdt), 1},
+    {"MapHeight", C4CV_Integer, offsC4S(Landscape.MapHgt), 1},
     {"MapZoom", C4CV_Integer, offsC4S(Landscape.MapZoom), 4},
-    {"Amplitude", C4CV_Integer, offsC4S(Landscape.Amplitude), 4},
-    {"Phase", C4CV_Integer, offsC4S(Landscape.Phase), 4},
-    {"Period", C4CV_Integer, offsC4S(Landscape.Period), 4},
-    {"Random", C4CV_Integer, offsC4S(Landscape.Random), 4},
+    {"Amplitude", C4CV_Integer, offsC4S(Landscape.Amplitude), 2},
+    {"Phase", C4CV_Integer, offsC4S(Landscape.Phase), 2},
+    {"Period", C4CV_Integer, offsC4S(Landscape.Period), 2},
+    {"Random", C4CV_Integer, offsC4S(Landscape.Random), 2},
     {"Material", C4CV_String, offsC4S(Landscape.Material), C4M_MaxDefName},
     {"Liquid", C4CV_String, offsC4S(Landscape.Liquid), C4M_MaxDefName},
-    {"LiquidLevel", C4CV_Integer, offsC4S(Landscape.LiquidLevel), 4},
+    {"LiquidLevel", C4CV_Integer, offsC4S(Landscape.LiquidLevel), 2},
     {"MapPlayerExtend", C4CV_Integer, offsC4S(Landscape.MapPlayerExtend), 1},
     {"Layers", C4CV_NameList, offsC4S(Landscape.Layers), 0},
-    {"Gravity", C4CV_Integer, offsC4S(Landscape.Gravity), 4},
+    {"Gravity", C4CV_Integer, offsC4S(Landscape.Gravity), 2},
 
     {"Animals", C4CV_Section, 0, 0},
     {
@@ -368,14 +368,24 @@ void C4SDisasters::Default() {
 BOOL C4Scenario::Compile(const char *szSource) {
   C4Compiler Compiler;
   Default();
-  return Compiler.CompileStructure(C4CR_Scenario, szSource, this);
+  BOOL fResult = Compiler.CompileStructure(C4CR_Scenario, szSource, this);
+  // Paths are stored with backslashes
+  PathFromNetwork(Head.NetworkFilename);
+  for (int cnt = 0; cnt < C4S_MaxDefinitions; cnt++)
+    PathFromNetwork(Definitions.Definition[cnt]);
+  return fResult;
 }
 
 BOOL C4Scenario::Decompile(char **ppOutput, int *ipSize) {
   C4Compiler Compiler;
   C4Scenario dC4S;
   *ppOutput = NULL;
-  return Compiler.DecompileStructure(C4CR_Scenario, this, &dC4S, ppOutput, ipSize);
+  // Store paths with backslashes
+  C4Scenario sC4S = *this;
+  PathToNetwork(sC4S.Head.NetworkFilename);
+  for (int cnt = 0; cnt < C4S_MaxDefinitions; cnt++)
+    PathToNetwork(sC4S.Definitions.Definition[cnt]);
+  return Compiler.DecompileStructure(C4CR_Scenario, &sC4S, &dC4S, ppOutput, ipSize);
 }
 
 void C4Scenario::Clear() {}

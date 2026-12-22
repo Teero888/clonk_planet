@@ -2526,7 +2526,7 @@ BOOL C4Object::ContainedControl(BYTE byCom) {
   return TRUE;
 }
 
-int C4Object::CallControl(BYTE byCom, int par0, int par1, int par2, int par3, int par4, int par5, int par6, int par7, int par8, int par9) {
+int C4Object::CallControl(BYTE byCom, intptr_t par0, intptr_t par1, intptr_t par2, intptr_t par3, intptr_t par4, intptr_t par5, intptr_t par6, intptr_t par7, intptr_t par8, intptr_t par9) {
   sprintf(OSTR, PSF_Control, ComName(byCom));
   return Call(OSTR, par0, par1, par2, par3, par4, par5, par6, par7, par8, par9);
 }

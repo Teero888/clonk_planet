@@ -972,7 +972,7 @@ void C4Landscape::Synchronize() {
   ClearBlastMatCount();
 }
 
-BOOL AboveSemiSolid(intptr_t &rx, intptr_t &ry) // Nearest free above semi solid
+BOOL AboveSemiSolid(int &rx, int &ry) // Nearest free above semi solid
 {
   int cy1 = ry, cy2 = ry;
   BOOL UseUpwardsNextFree = FALSE, UseDownwardsNextSolid = FALSE;
@@ -1002,7 +1002,7 @@ BOOL AboveSemiSolid(intptr_t &rx, intptr_t &ry) // Nearest free above semi solid
   return FALSE;
 }
 
-BOOL AboveSolid(intptr_t &rx, intptr_t &ry) // Nearest free directly above solid
+BOOL AboveSolid(int &rx, int &ry) // Nearest free directly above solid
 {
   int cy1 = ry, cy2 = ry;
 
@@ -1029,7 +1029,7 @@ BOOL AboveSolid(intptr_t &rx, intptr_t &ry) // Nearest free directly above solid
   return FALSE;
 }
 
-BOOL SemiAboveSolid(intptr_t &rx, intptr_t &ry) // Nearest free/semi above solid
+BOOL SemiAboveSolid(int &rx, int &ry) // Nearest free/semi above solid
 {
   int cy1 = ry, cy2 = ry;
 
@@ -1056,7 +1056,7 @@ BOOL SemiAboveSolid(intptr_t &rx, intptr_t &ry) // Nearest free/semi above solid
   return FALSE;
 }
 
-BOOL FindLiquidHeight(int cx, intptr_t &ry, int hgt) {
+BOOL FindLiquidHeight(int cx, int &ry, int hgt) {
   int cy1 = ry, cy2 = ry, rl1 = 0, rl2 = 0;
 
   while ((cy1 >= 0) || (cy2 < GBackHgt)) {
@@ -1092,7 +1092,7 @@ BOOL FindLiquidHeight(int cx, intptr_t &ry, int hgt) {
 // of solid ground. Returns bottom center
 // of surface space found.
 
-BOOL FindSolidGround(intptr_t &rx, intptr_t &ry, int width) {
+BOOL FindSolidGround(int &rx, int &ry, int width) {
   BOOL fFound = FALSE;
 
   int cx1, cx2, cy1, cy2, rl1 = 0, rl2 = 0;
@@ -1101,22 +1101,16 @@ BOOL FindSolidGround(intptr_t &rx, intptr_t &ry, int width) {
     // Left search
     if (cx1 >= 0) // Still going
     {
-      intptr_t lcx1 = cx1, lcy1 = cy1;
-      if (AboveSolid(lcx1, lcy1)) {
-        cy1 = (int)lcy1;
-        rl1++;
-      } // Run okay
+      if (AboveSolid(cx1, cy1))
+        rl1++; // Run okay
       else
         rl1 = 0; // No run
     }
     // Right search
     if (cx2 < GBackWdt) // Still going
     {
-      intptr_t lcx2 = cx2, lcy2 = cy2;
-      if (AboveSolid(lcx2, lcy2)) {
-        cy2 = (int)lcy2;
-        rl2++;
-      } // Run okay
+      if (AboveSolid(cx2, cy2))
+        rl2++; // Run okay
       else
         rl2 = 0; // No run
     }
@@ -1141,7 +1135,7 @@ BOOL FindSolidGround(intptr_t &rx, intptr_t &ry, int width) {
   return fFound;
 }
 
-BOOL FindSurfaceLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
+BOOL FindSurfaceLiquid(int &rx, int &ry, int width, int height) {
   BOOL fFound = FALSE;
 
   int cx1, cx2, cy1, cy2, rl1 = 0, rl2 = 0, cnt;
@@ -1149,12 +1143,9 @@ BOOL FindSurfaceLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
   for (cx1 = cx2 = rx, cy1 = cy2 = ry; (cx1 > 0) || (cx2 < GBackWdt); cx1--, cx2++) {
     // Left search
     if (cx1 > 0) // Still going
-    {
-      intptr_t lcx1 = cx1, lcy1 = cy1;
-      if (!AboveSemiSolid(lcx1, lcy1))
+      if (!AboveSemiSolid(cx1, cy1))
         cx1 = -1; // Abort left
       else {
-        cy1 = (int)lcy1;
         for (lokay = TRUE, cnt = 0; cnt < height; cnt++)
           if (!GBackLiquid(cx1, cy1 + 1 + cnt))
             lokay = FALSE;
@@ -1163,15 +1154,11 @@ BOOL FindSurfaceLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
         else
           rl1 = 0; // No run
       }
-    }
     // Right search
     if (cx2 < GBackWdt) // Still going
-    {
-      intptr_t lcx2 = cx2, lcy2 = cy2;
-      if (!AboveSemiSolid(lcx2, lcy2))
+      if (!AboveSemiSolid(cx2, cy2))
         cx2 = GBackWdt; // Abort right
       else {
-        cy2 = (int)lcy2;
         for (lokay = TRUE, cnt = 0; cnt < height; cnt++)
           if (!GBackLiquid(cx2, cy2 + 1 + cnt))
             lokay = FALSE;
@@ -1180,7 +1167,6 @@ BOOL FindSurfaceLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
         else
           rl2 = 0; // No run
       }
-    }
     // Check runs
     if (rl1 >= width) {
       rx = cx1 + rl1 / 2;
@@ -1202,28 +1188,22 @@ BOOL FindSurfaceLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
   return fFound;
 }
 
-BOOL FindLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
+BOOL FindLiquid(int &rx, int &ry, int width, int height) {
   int cx1, cx2, cy1, cy2, rl1 = 0, rl2 = 0;
 
   for (cx1 = cx2 = rx, cy1 = cy2 = ry; (cx1 > 0) || (cx2 < GBackWdt); cx1--, cx2++) {
     // Left search
-    if (cx1 > 0) {
-      intptr_t lcy1 = cy1;
-      if (FindLiquidHeight(cx1, lcy1, height)) {
-        cy1 = (int)lcy1;
+    if (cx1 > 0)
+      if (FindLiquidHeight(cx1, cy1, height))
         rl1++;
-      } else
+      else
         rl1 = 0;
-    }
     // Right search
-    if (cx2 < GBackWdt) {
-      intptr_t lcy2 = cy2;
-      if (FindLiquidHeight(cx2, lcy2, height)) {
-        cy2 = (int)lcy2;
+    if (cx2 < GBackWdt)
+      if (FindLiquidHeight(cx2, cy2, height))
         rl2++;
-      } else
+      else
         rl2 = 0;
-    }
     // Check runs
     if (rl1 >= width) {
       rx = cx1 + rl1 / 2;
@@ -1245,7 +1225,7 @@ BOOL FindLiquid(intptr_t &rx, intptr_t &ry, int width, int height) {
 //                  exceed hrange.
 //                  Returns bottom center of surface found.
 
-BOOL FindLevelGround(intptr_t &rx, intptr_t &ry, int width, int hrange) {
+BOOL FindLevelGround(int &rx, int &ry, int width, int hrange) {
   BOOL fFound = FALSE;
 
   int cx1, cx2, cy1, cy2, rh1, rh2, rl1, rl2;
@@ -1259,37 +1239,25 @@ BOOL FindLevelGround(intptr_t &rx, intptr_t &ry, int width, int hrange) {
   for (cx1--, cx2++; (cx1 > 0) || (cx2 < GBackWdt); cx1--, cx2++) {
     // Left search
     if (cx1 > 0) // Still going
-    {
-      intptr_t lcx1 = cx1, lcy1 = cy1;
-      if (!AboveSemiSolid(lcx1, lcy1))
+      if (!AboveSemiSolid(cx1, cy1))
         cx1 = -1; // Abort left
+      else if (GBackSolid(cx1, cy1 + 1) && (Abs(cy1 - rh1) < hrange))
+        rl1++; // Run okay
       else {
-        cy1 = (int)lcy1;
-        if (GBackSolid(cx1, cy1 + 1) && (Abs(cy1 - rh1) < hrange))
-          rl1++; // Run okay
-        else {
-          rl1 = 0;
-          rh1 = cy1;
-        } // No run
-      }
-    }
+        rl1 = 0;
+        rh1 = cy1;
+      } // No run
 
     // Right search
     if (cx2 < GBackWdt) // Still going
-    {
-      intptr_t lcx2 = cx2, lcy2 = cy2;
-      if (!AboveSemiSolid(lcx2, lcy2))
+      if (!AboveSemiSolid(cx2, cy2))
         cx2 = GBackWdt; // Abort right
+      else if (GBackSolid(cx2, cy2 + 1) && (Abs(cy2 - rh2) < hrange))
+        rl2++; // Run okay
       else {
-        cy2 = (int)lcy2;
-        if (GBackSolid(cx2, cy2 + 1) && (Abs(cy2 - rh2) < hrange))
-          rl2++; // Run okay
-        else {
-          rl2 = 0;
-          rh2 = cy2;
-        } // No run
-      }
-    }
+        rl2 = 0;
+        rh2 = cy2;
+      } // No run
 
     // Check runs
     if (rl1 >= width) {
@@ -1316,7 +1284,8 @@ BOOL FindLevelGround(intptr_t &rx, intptr_t &ry, int width, int hrange) {
 // ground with structure clearance (category).
 // Returns bottom center of surface found.
 
-BOOL FindConSiteSpot(intptr_t &rx, intptr_t &ry, int wdt, int hgt, DWORD category, int hrange) {
+BOOL FindConSiteSpot(int &rx, int &ry, int wdt, int hgt,
+                     DWORD category, int hrange) {
   BOOL fFound = FALSE;
 
   // No hrange limit, use standard smooth surface limit
@@ -1326,26 +1295,20 @@ BOOL FindConSiteSpot(intptr_t &rx, intptr_t &ry, int wdt, int hgt, DWORD categor
   int cx1, cx2, cy1, cy2, rh1, rh2, rl1, rl2;
 
   // Left offset starting position
-  cx1 = Min((int)rx + wdt / 2, GBackWdt - 1);
+  cx1 = Min(rx + wdt / 2, GBackWdt - 1);
   cy1 = ry;
   // No good: use centered starting position
-  {
-    intptr_t lcx1 = cx1, lcy1 = cy1;
-    if (!AboveSemiSolid(lcx1, lcy1)) {
-      cx1 = Min((int)rx, GBackWdt - 1);
-      cy1 = ry;
-    }
+  if (!AboveSemiSolid(cx1, cy1)) {
+    cx1 = Min(rx, GBackWdt - 1);
+    cy1 = ry;
   }
   // Right offset starting position
-  cx2 = Max((int)rx - wdt / 2, 0);
+  cx2 = Max(rx - wdt / 2, 0);
   cy2 = ry;
   // No good: use centered starting position
-  {
-    intptr_t lcx2 = cx2, lcy2 = cy2;
-    if (!AboveSemiSolid(lcx2, lcy2)) {
-      cx2 = Min((int)rx, GBackWdt - 1);
-      cy2 = ry;
-    }
+  if (!AboveSemiSolid(cx2, cy2)) {
+    cx2 = Min(rx, GBackWdt - 1);
+    cy2 = ry;
   }
 
   rh1 = cy1;
@@ -1355,37 +1318,25 @@ BOOL FindConSiteSpot(intptr_t &rx, intptr_t &ry, int wdt, int hgt, DWORD categor
   for (cx1--, cx2++; (cx1 > 0) || (cx2 < GBackWdt); cx1--, cx2++) {
     // Left search
     if (cx1 > 0) // Still going
-    {
-      intptr_t lcx1 = cx1, lcy1 = cy1;
-      if (!AboveSemiSolid(lcx1, lcy1))
+      if (!AboveSemiSolid(cx1, cy1))
         cx1 = -1; // Abort left
+      else if (GBackSolid(cx1, cy1 + 1) && (Abs(cy1 - rh1) < hrange))
+        rl1++; // Run okay
       else {
-        cy1 = (int)lcy1;
-        if (GBackSolid(cx1, cy1 + 1) && (Abs(cy1 - rh1) < hrange))
-          rl1++; // Run okay
-        else {
-          rl1 = 0;
-          rh1 = cy1;
-        } // No run
-      }
-    }
+        rl1 = 0;
+        rh1 = cy1;
+      } // No run
 
     // Right search
     if (cx2 < GBackWdt) // Still going
-    {
-      intptr_t lcx2 = cx2, lcy2 = cy2;
-      if (!AboveSemiSolid(lcx2, lcy2))
+      if (!AboveSemiSolid(cx2, cy2))
         cx2 = GBackWdt; // Abort right
+      else if (GBackSolid(cx2, cy2 + 1) && (Abs(cy2 - rh2) < hrange))
+        rl2++; // Run okay
       else {
-        cy2 = (int)lcy2;
-        if (GBackSolid(cx2, cy2 + 1) && (Abs(cy2 - rh2) < hrange))
-          rl2++; // Run okay
-        else {
-          rl2 = 0;
-          rh2 = cy2;
-        } // No run
-      }
-    }
+        rl2 = 0;
+        rh2 = cy2;
+      } // No run
 
     // Check runs & object overlap
     if (rl1 >= wdt)
@@ -1436,7 +1387,7 @@ int TrajectoryDistance(int iFx, int iFy, FIXED iXDir, FIXED iYDir, int iTx, int 
 
 const int C4LSC_Throwing_MaxVertical = 50, C4LSC_Throwing_MaxHorizontal = 60;
 
-BOOL FindThrowingPosition(int iTx, int iTy, FIXED fXDir, FIXED fYDir, int iHeight, intptr_t &rX, intptr_t &rY) {
+BOOL FindThrowingPosition(int iTx, int iTy, FIXED fXDir, FIXED fYDir, int iHeight, int &rX, int &rY) {
 
   // Start underneath throwing target
   rX = iTx;
@@ -1473,14 +1424,13 @@ BOOL FindThrowingPosition(int iTx, int iTy, FIXED fXDir, FIXED fYDir, int iHeigh
 
 const int C4LSC_Closest_MaxRange = 200, C4LSC_Closest_Step = 10;
 
-BOOL FindClosestFree(intptr_t &rX, intptr_t &rY, int iAngle1, int iAngle2, int iExcludeAngle1, int iExcludeAngle2) {
-  double pi = 3.1415926535;
+BOOL FindClosestFree(int &rX, int &rY, int iAngle1, int iAngle2, int iExcludeAngle1, int iExcludeAngle2) {
   int iX, iY;
   for (int iR = C4LSC_Closest_Step; iR < C4LSC_Closest_MaxRange; iR += C4LSC_Closest_Step)
     for (int iAngle = iAngle1; iAngle < iAngle2; iAngle += C4LSC_Closest_Step)
       if (!Inside(iAngle, iExcludeAngle1, iExcludeAngle2)) {
-        iX = (int)rX + (int)(sin(pi * (double)iAngle / 180.0) * (double)iR);
-        iY = (int)rY - (int)(cos(pi * (double)iAngle / 180.0) * (double)iR);
+        iX = (int)rX + StdSinInt(iAngle, 0.017453292519444445, 1.0, iR);
+        iY = (int)rY - StdCosInt(iAngle, 0.017453292519444445, 1.0, iR);
         if (Inside(iX, 0, GBackWdt - 1))
           if (Inside(iY, 0, GBackHgt - 1))
             if (!GBackSemiSolid(iX, iY)) {

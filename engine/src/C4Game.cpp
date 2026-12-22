@@ -1182,14 +1182,26 @@ BOOL C4Game::EnumerateMaterials() {
 
 void C4Game::CastObjects(C4ID id, int num, int level, int tx, int ty, int iOwner) {
   int cnt;
-  for (cnt = 0; cnt < num; cnt++)
-    CreateObject(id, iOwner, tx, ty, Random(360), itofix(Random(2 * level + 1) - level) / 10, itofix(Random(2 * level + 1) - level) / 10, itofix(Random(3) + 1));
+  for (cnt = 0; cnt < num; cnt++) {
+    // Order of the random numbers as in the original (last parameter first)
+    FIXED rdir = itofix(Random(3) + 1);
+    FIXED ydir = itofix(Random(2 * level + 1) - level) / 10;
+    FIXED xdir = itofix(Random(2 * level + 1) - level) / 10;
+    int r = Random(360);
+    CreateObject(id, iOwner, tx, ty, r, xdir, ydir, rdir);
+  }
 }
 
 void C4Game::BlastCastObjects(C4ID id, int num, int tx, int ty) {
   int cnt;
-  for (cnt = 0; cnt < num; cnt++)
-    CreateObject(id, NO_OWNER, tx, ty, Random(360), itofix(Random(61) - 30) / 10, itofix(Random(61) - 40) / 10, itofix(Random(3) + 1));
+  for (cnt = 0; cnt < num; cnt++) {
+    // Order of the random numbers as in the original (last parameter first)
+    FIXED rdir = itofix(Random(3) + 1);
+    FIXED ydir = itofix(Random(61) - 40) / 10;
+    FIXED xdir = itofix(Random(61) - 30) / 10;
+    int r = Random(360);
+    CreateObject(id, NO_OWNER, tx, ty, r, xdir, ydir, rdir);
+  }
 }
 
 BOOL C4Game::Save(C4Group &hGroup, BOOL fSaveGame, BOOL fNetwork) {
@@ -1513,6 +1525,7 @@ BOOL C4Game::Decompile(char **ppOutput, int *ipSize) {
       SetClientPrefix(szPlayerFilename, Network.LocalName);
     }
     // Append player entry
+    PathToNetwork(szPlayerFilename);
     sprintf(OSTR, "Player%i=%s%s", iPlrIndex, szPlayerFilename, LineFeed);
     SAppend(OSTR, *ppOutput);
   }
@@ -1529,6 +1542,7 @@ BOOL C4Game::Decompile(char **ppOutput, int *ipSize) {
     if (!szDefinition[0])
       continue;
     sprintf(OSTR, "Definition%i=%s", iDef++, Config.AtExeRelativePath(szDefinition));
+    PathToNetwork(OSTR);
     SAppend(LineFeed, OSTR);
     SAppend(OSTR, *ppOutput);
   }
@@ -2436,8 +2450,8 @@ C4Object *C4Game::PlaceVegetation(C4ID id, int iX, int iY, int iWdt, int iHgt, i
       while ((iTy > 0) && GBackIFT(iTx, iTy))
         iTy--;
       // Above semi solid
-      intptr_t lx = iTx, ly = iTy;
-      if (!AboveSemiSolid(lx, ly) || !Inside((int)ly, 50, GBackHgt - 50))
+      int lx = iTx, ly = iTy;
+      if (!AboveSemiSolid(lx, ly) || !Inside(ly, 50, GBackHgt - 50))
         continue;
       iTx = lx;
       iTy = ly;
@@ -2464,7 +2478,7 @@ C4Object *C4Game::PlaceVegetation(C4ID id, int iX, int iY, int iWdt, int iHgt, i
     iTy = iY + Random(iHgt);
     // Find liquid
     {
-      intptr_t lx = iTx, ly = iTy;
+      int lx = iTx, ly = iTy;
       if (!FindSurfaceLiquid(lx, ly, pDef->Shape.Wdt, pDef->Shape.Hgt))
         if (!FindLiquid(lx, ly, pDef->Shape.Wdt, pDef->Shape.Hgt))
           return NULL;
@@ -2497,7 +2511,7 @@ C4Object *C4Game::PlaceAnimal(C4ID idAnimal) {
     iX = Random(GBackWdt);
     iY = Random(GBackHgt);
     {
-      intptr_t lx = iX, ly = iY;
+      int lx = iX, ly = iY;
       if (!FindSolidGround(lx, ly, pDef->Shape.Wdt))
         return NULL;
       iX = lx;
@@ -2509,7 +2523,7 @@ C4Object *C4Game::PlaceAnimal(C4ID idAnimal) {
     iX = Random(GBackWdt);
     iY = Random(GBackHgt);
     {
-      intptr_t lx = iX, ly = iY;
+      int lx = iX, ly = iY;
       if (!FindSurfaceLiquid(lx, ly, pDef->Shape.Wdt, pDef->Shape.Hgt))
         if (!FindLiquid(lx, ly, pDef->Shape.Wdt, pDef->Shape.Hgt))
           return NULL;
@@ -3209,7 +3223,7 @@ const char *C4Game::FoldersWithLocalsDefs(const char *szPath) {
   int cnt, iBackslash;
   char szFoldername[_MAX_PATH + 1];
   C4Group hGroup;
-  for (cnt = 0; (iBackslash = SCharPos('\\', Config.AtExeRelativePath(szPath), cnt)) > -1; cnt++) {
+  for (cnt = 0; (iBackslash = SCharPos(Backslash, Config.AtExeRelativePath(szPath), cnt)) > -1; cnt++) {
     // Get folder name
     SCopy(Config.AtExeRelativePath(szPath), szFoldername, iBackslash);
     // Open folder

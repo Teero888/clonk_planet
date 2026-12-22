@@ -60,7 +60,9 @@ public:
 
 public:
   char Name[C4MaxTitle + 1];
-  C4Stream *pStream;
+  // Number of the waiting stream, see AddJoinClient. The original engine has its 32 bit stream
+  // pointer here: the packet must keep that size.
+  uint32_t Stream;
 
 public:
   void Default();

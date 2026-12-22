@@ -66,6 +66,8 @@ BOOL C4Application::Init(HINSTANCE hInst, int nCmdShow, char *szCmdLine) {
     Clear();
     return FALSE;
   }
+  // The picture is always available, there are no lost DirectDraw surfaces after a task switch
+  Active = TRUE;
   // Execute command line
   printf("Console.CommandLine...\n");
   if (!Console.CommandLine(szCmdLine))

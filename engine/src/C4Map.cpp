@@ -56,8 +56,6 @@ BYTE C4MapCreator::GetPix(int x, int y) {
 }
 
 void C4MapCreator::Create(BYTE *bypBuffer, int iBufWdt, C4SLandscape &rLScape, C4TextureMap &rTexMap, BOOL fLayers, int iPlayerNum) {
-  double pi = 3.1415926535;
-  double fullperiod = 20.0 * pi;
   BYTE ccol;
   int cx, cy;
   char szEarth[C4M_MaxDefName + 1];
@@ -93,13 +91,14 @@ void C4MapCreator::Create(BYTE *bypBuffer, int iBufWdt, C4SLandscape &rLScape, C
   double cy_curve, cy_natural; // -1.0 - +1.0 !
 
   double rnd_cy, rnd_tend; // -1.0 - +1.0 !
-  rnd_cy = (double)(Random(2000 + 1) - 1000) / 1000.0;
-  rnd_tend = (double)(Random(200 + 1) - 100) / 20000.0;
+  rnd_cy = (Random(2000 + 1) - 1000) * 0.001;
+  rnd_tend = (Random(200 + 1) - 100) * 0.00005;
 
+  // Network games: same order and constants (20.0 * pi / 100.0 ...) as in the original
   for (cx = 0; cx < MapWdt; cx++) {
 
     rnd_cy += rnd_tend;
-    rnd_tend += (double)(Random(100 + 1) - 50) / 10000;
+    rnd_tend += (Random(100 + 1) - 50) * 0.0001;
     if (rnd_tend > +0.05)
       rnd_tend = +0.05;
     if (rnd_tend < -0.05)
@@ -109,10 +108,10 @@ void C4MapCreator::Create(BYTE *bypBuffer, int iBufWdt, C4SLandscape &rLScape, C
     if (rnd_cy > +0.5)
       rnd_tend -= 0.01;
 
-    cy_natural = rnd_cy * natural / 100.0;
-    cy_curve = sin(fullperiod * period / 100.0 * (float)cx / (float)MapWdt + 2.0 * pi * phase / 100.0) * amplitude / 100.0;
+    cy_natural = natural * rnd_cy * 0.01;
+    cy_curve = StdSinMul(cx * (double)period * 0.6283185307 / MapWdt + phase * 0.06283185307, amplitude, 0.01);
 
-    cy = level0 + BoundBy((int)((float)maxrange * (cy_curve + cy_natural)), -maxrange, +maxrange);
+    cy = level0 + BoundBy((int)((cy_curve + cy_natural) * maxrange), -maxrange, +maxrange);
 
     SetPix(cx, cy, ccol);
   }

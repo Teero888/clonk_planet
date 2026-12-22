@@ -68,6 +68,24 @@ cmake --build build
   - Port 11111 (TCP) - Control connection
   - Port 11112 (TCP) - Input connection
 
+  Network games work together with the original Clonk Planet 4.65: either side can host.
+
+* Run a master server (the list of open network games; the original one at www.clonk.de is gone):
+  `./build/masterserver`
+
+  It uses port 80, the only one the original game can connect to. On Linux this port needs extra
+  rights: `sudo setcap cap_net_bind_service=+ep build/masterserver` (again after each build).
+  For another port: `./build/masterserver 8080`, with `:8080` added to the address (not possible in
+  the original game).
+
+  Enter the address of the server in the network options of the launcher, or in `clonk.ini`:
+
+  ```ini
+  [Network]
+  MasterServerAddress=my.server.example
+  MasterServerSignUp=1
+  ```
+
 ## Configuration
 
 Settings are stored per user in `clonk.ini` (the original used the registry, `HKCU\Software\RedWolf Design\Clonk 4`):

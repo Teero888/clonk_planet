@@ -568,8 +568,11 @@ void C4EditCursor::ApplyToolFill() {
   if (!MatValid(iMat))
     return;
   int grade = Console.ToolsDlg.Grade;
-  for (int cnt = 0; cnt < grade; cnt++)
-    Game.Landscape.InsertMaterial(iMat, X + Random(grade) - grade / 2, Y + Random(grade) - grade / 2);
+  for (int cnt = 0; cnt < grade; cnt++) {
+    int iY = Y + Random(grade) - grade / 2;
+    int iX = X + Random(grade) - grade / 2;
+    Game.Landscape.InsertMaterial(iMat, iX, iY);
+  }
 }
 
 BOOL C4EditCursor::SetToolPatCol(BYTE &bCol) {

@@ -173,7 +173,7 @@ BOOL C4Network::Init(BOOL fHost, const char *szLocalName, const char *szLocalAdd
     // Init master server client
     C4ConfigNetwork *pCfg = &Config.Network;
     printf("Network.Init: As Host. MasterServerSignUp=%d, Addr=%s, Dir=%s\n", pCfg->MasterServerSignUp, pCfg->MasterServerAddress, pCfg->MasterServerPath);
-    if (pCfg->MasterServerSignUp && Game.fLobby) {
+    if (pCfg->MasterServerSignUp) {
       BOOL msInit = MasterServerClient.Init(Application.hWindow, pCfg->MasterServerAddress, pCfg->MasterServerPath, pCfg->MasterKeepPeriod, pCfg->MasterReferencePeriod);
       printf("MasterServerClient.Init returned %d\n", msInit);
     }

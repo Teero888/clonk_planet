@@ -56,25 +56,13 @@ void C4Shape::Clear() { ZeroMem(this, sizeof(C4Shape)); }
 
 void C4Shape::Rotate(int iAngle) {
 
-  const double pi = 3.1415926535;
-  int nvtx, nvty, rdia;
+  int rdia;
 
-  double mtx[4], dang;
-  dang = pi * (double)iAngle / 180.0;
-
-  // Calculate rotation matrix
-  mtx[0] = cos(dang);
-  mtx[1] = -sin(dang);
-  mtx[2] = sin(dang);
-  mtx[3] = cos(dang);
   // Rotate vertices
   for (int cnt = 0; cnt < VtxNum; cnt++) {
     // nvtx= (int) ( mtx[0]*vtx[cnt] + mtx[1]*vty[cnt] );
     // nvty= (int) ( mtx[2]*vtx[cnt] + mtx[3]*vty[cnt] );
-    nvtx = (int)(mtx[0] * VtxX[cnt] + mtx[1] * VtxY[cnt]);
-    nvty = (int)(mtx[2] * VtxX[cnt] + mtx[3] * VtxY[cnt]);
-    VtxX[cnt] = nvtx;
-    VtxY[cnt] = nvty;
+    StdRotate(iAngle, 0.017453292519444445, VtxX[cnt], VtxY[cnt]);
   }
 
   /* This is freaking nuts. I used the int* to shortcut the

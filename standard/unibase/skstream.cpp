@@ -20,6 +20,11 @@
   #define FALSE 0
 #endif
 
+// A closed connection must give an error, not the signal SIGPIPE which would end the program
+#ifndef MSG_NOSIGNAL
+  #define MSG_NOSIGNAL 0
+#endif
+
 #include "skstream.h"
 #include <assert.h>
 #include <stdio.h>
@@ -253,6 +258,15 @@ unsigned short skstream::getport( void ) const
 //
 //      sockbuf
 //
+static bool interrupted()
+{
+#ifdef _WIN32
+    return false ;
+#else
+    return errno == EINTR ;
+#endif
+}
+
 sockbuf::sockbuf( SOCKET &sock ) : streambuf(), _socket( sock ) 
 {
     const int insize = 0x4000 ;             // allocate 16k buffer each for input and output
@@ -287,7 +301,10 @@ int sockbuf::overflow( int nCh )
     int nData = pptr() - pbase();
     if( nData > 0 )
     {
-        int nSent = ::send( _socket, pbase(), nData, 0 );
+        int nSent;
+        do
+            nSent = ::send( _socket, pbase(), nData, MSG_NOSIGNAL );
+        while( nSent == SOCKET_ERROR && interrupted() );
         if( nSent == SOCKET_ERROR || nSent == 0 )
         {
             return EOF;
@@ -322,7 +339,10 @@ int sockbuf::underflow()
 
     // fill up from eback to egptr
     int capacity = egptr() - eback();
-    int nRead = ::recv( _socket, eback(), capacity, 0 );
+    int nRead;
+    do
+        nRead = ::recv( _socket, eback(), capacity, 0 );
+    while( nRead == SOCKET_ERROR && interrupted() );
     if( nRead == SOCKET_ERROR || nRead == 0 )
     {
         return EOF ;

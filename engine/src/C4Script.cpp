@@ -269,7 +269,7 @@ intptr_t FnSetGravity(C4Thread *cthr, intptr_t iGravity) {
   return TRUE;
 }
 
-intptr_t FnGetGravity(C4Thread *cthr) { return (int)(100.0 * fixtof(Game.Landscape.Gravity) / 0.2); }
+intptr_t FnGetGravity(C4Thread *cthr) { return (int)(Game.Landscape.Gravity * 0.00762939453125); }
 
 intptr_t FnDeathAnnounce(C4Thread *cthr) {
   const int MaxDeathMsg = 7;
@@ -351,13 +351,19 @@ intptr_t FnSplit2Components(C4Thread *cthr, C4Object *pObj) {
   if (pObj->Contained)
     pObj->Exit(pObj->x, pObj->y);
   for (cnt = 0; pObj->Component.GetID(cnt); cnt++)
-    for (cnt2 = 0; cnt2 < pObj->Component.GetCount(cnt); cnt2++)
-      if (pNew = Game.CreateObject(pObj->Component.GetID(cnt), pObj->Owner, pObj->x, pObj->y, Random(360), itofix(Rnd3()), itofix(Rnd3()), itofix(Rnd3()))) {
+    for (cnt2 = 0; cnt2 < pObj->Component.GetCount(cnt); cnt2++) {
+      // Order of the random numbers as in the original
+      FIXED ydir = itofix(Rnd3());
+      FIXED xdir = itofix(Rnd3());
+      int r = Random(360);
+      FIXED rdir = itofix(Rnd3());
+      if (pNew = Game.CreateObject(pObj->Component.GetID(cnt), pObj->Owner, pObj->x, pObj->y, r, xdir, ydir, rdir)) {
         if (pObj->OnFire)
           pNew->Incinerate(pObj->Owner);
         if (pContainer)
           pNew->Enter(pContainer);
       }
+    }
   pObj->AssignRemoval();
   return TRUE;
 }
@@ -1229,6 +1235,9 @@ intptr_t FnAddMenuItem(C4Thread *cthr, const char *szCaption, const char *szComm
   // Native script command
   if (SCharCount('(', FnStringPar(szCommand)))
     sprintf(command, "%s", FnStringPar(szCommand));
+  // Compose command with id and object parameter (old style; a pointer does not fit into a script integer)
+  else if (iParameter != (int)iParameter && IsObjectValid((C4Object *)iParameter))
+    sprintf(command, "%s(%s,Object(%d))", FnStringPar(szCommand), C4IdText(idItem), ((C4Object *)iParameter)->Number);
   // Compose command with id and parameter (old style)
   else
     sprintf(command, "%s(%s,%i)", FnStringPar(szCommand), C4IdText(idItem), (int)iParameter);
@@ -1479,7 +1488,11 @@ intptr_t FnFindConstructionSite(C4Thread *cthr, intptr_t id, intptr_t iVarX, int
     return TRUE;
 
   // Search
-  return FindConSiteSpot(cthr->Variable[iVarX], cthr->Variable[iVarY], pDef->Shape.Wdt, pDef->Shape.Hgt, pDef->Category, 20);
+  int iX = (int)cthr->Variable[iVarX], iY = (int)cthr->Variable[iVarY];
+  BOOL fFound = FindConSiteSpot(iX, iY, pDef->Shape.Wdt, pDef->Shape.Hgt, pDef->Category, 20);
+  cthr->Variable[iVarX] = iX;
+  cthr->Variable[iVarY] = iY;
+  return fFound;
 }
 
 C4Object *FnFindBase(C4Thread *cthr, int iOwner, int iIndex) { return Game.FindBase(iOwner, iIndex); }
@@ -1688,13 +1701,14 @@ intptr_t FnExtractMaterialAmount(C4Thread *cthr, intptr_t x, intptr_t y, intptr_
     x += cthr->cObj->x;
     y += cthr->cObj->y;
   }
-  for (int extracted = 0; extracted < amount; extracted++) {
+  int extracted;
+  for (extracted = 0; extracted < amount; extracted++) {
     if (GBackMat(x, y) != mat)
       return extracted;
     if (Game.Landscape.ExtractMaterial(x, y) != mat)
       return extracted;
   }
-  return amount;
+  return extracted;
 }
 
 intptr_t FnBlastObjects(C4Thread *cthr, intptr_t iX, intptr_t iY, intptr_t iLevel, C4Object *pInObj) {
@@ -1738,7 +1752,7 @@ intptr_t FnLog(C4Thread *cthr, const char *szMessage, intptr_t iPar0, intptr_t i
   return TRUE;
 }
 
-const char *FnFormat(C4Thread *cthr, const char *szFormat, int iPar0, int iPar1, int iPar2, int iPar3, int iPar4, int iPar5, int iPar6, int iPar7, int iPar8) {
+const char *FnFormat(C4Thread *cthr, const char *szFormat, intptr_t iPar0, intptr_t iPar1, intptr_t iPar2, intptr_t iPar3, intptr_t iPar4, intptr_t iPar5, intptr_t iPar6, intptr_t iPar7, intptr_t iPar8) {
   static char szFnFormatBuf[1024 + 1];
   SCopy(FnStringFormat(szFormat, iPar0, iPar1, iPar2, iPar3, iPar4, iPar5, iPar6, iPar7, iPar8), szFnFormatBuf, 1024);
   return szFnFormatBuf;
@@ -2196,13 +2210,17 @@ intptr_t FnLessThan(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2) { return (iV
 
 intptr_t FnGreaterThan(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2) { return (iVal1 > iVal2); }
 
-intptr_t FnSum(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2, intptr_t iVal3, intptr_t iVal4) { return (iVal1 + iVal2 + iVal3 + iVal4); }
+// Script values are 32 bit integers (as well as object pointers and strings, which are longer today):
+// calculations overflow as in the original
+static intptr_t ScriptInt(intptr_t iVal) { return (int32_t)iVal; }
 
-intptr_t FnSub(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2, intptr_t iVal3, intptr_t iVal4) { return (iVal1 - iVal2 - iVal3 - iVal4); }
+intptr_t FnSum(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2, intptr_t iVal3, intptr_t iVal4) { return ScriptInt(iVal1 + iVal2 + iVal3 + iVal4); }
+
+intptr_t FnSub(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2, intptr_t iVal3, intptr_t iVal4) { return ScriptInt(iVal1 - iVal2 - iVal3 - iVal4); }
 
 intptr_t FnAbs(C4Thread *cthr, intptr_t iVal) { return Abs(iVal); }
 
-intptr_t FnMul(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2) { return (iVal1 * iVal2); }
+intptr_t FnMul(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2) { return ScriptInt((uintptr_t)iVal1 * (uintptr_t)iVal2); }
 
 intptr_t FnDiv(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2) {
   if (!iVal2)
@@ -2216,18 +2234,16 @@ intptr_t FnMod(C4Thread *cthr, intptr_t iVal1, intptr_t iVal2) {
   return (iVal1 % iVal2);
 }
 
-const double pi = 3.141592654;
+intptr_t FnSin(C4Thread *cthr, intptr_t iAngle, intptr_t iRadius) { return StdSinInt(iAngle, 3.141592654, 0.005555555555555556, iRadius); }
 
-intptr_t FnSin(C4Thread *cthr, intptr_t iAngle, intptr_t iRadius) { return (int)(iRadius * sin(2.0 * pi * iAngle / 360.0)); }
-
-intptr_t FnCos(C4Thread *cthr, intptr_t iAngle, intptr_t iRadius) { return (int)(iRadius * cos(2.0 * pi * iAngle / 360.0)); }
+intptr_t FnCos(C4Thread *cthr, intptr_t iAngle, intptr_t iRadius) { return StdCosInt(iAngle, 3.141592654, 0.005555555555555556, iRadius); }
 
 intptr_t FnSqrt(C4Thread *cthr, intptr_t iValue) { return (int)sqrt(iValue); }
 
 intptr_t FnAngle(C4Thread *cthr, intptr_t iX1, intptr_t iY1, intptr_t iX2, intptr_t iY2) {
   int iAngle;
 
-  iAngle = (int)(180.0 * atan2(Abs(iY1 - iY2), Abs(iX1 - iX2)) / pi);
+  iAngle = StdAtanInt(Abs(iY1 - iY2), Abs(iX1 - iX2), 180.0, 3.141592654);
 
   if (iX2 > iX1) {
     if (iY2 < iY1)

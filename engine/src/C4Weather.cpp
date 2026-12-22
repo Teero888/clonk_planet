@@ -20,8 +20,13 @@ void C4Weather::ScenarioInit() {
   // Precipitation
   if (!Game.C4S.Head.NoInitialize)
     if (Game.C4S.Weather.Rain.Evaluate())
-      for (int iClouds = Min(GBackWdt / 500, 5); iClouds > 0; iClouds--)
-        LaunchCloud(Random(GBackWdt), -1, GBackWdt / 15 + Random(320), Game.C4S.Weather.Rain.Evaluate(), Game.C4S.Weather.Precipitation);
+      for (int iClouds = Min(GBackWdt / 500, 5); iClouds > 0; iClouds--) {
+        // Order of the random numbers as in the original
+        int iWidth = GBackWdt / 15 + Random(320);
+        int iX = Random(GBackWdt);
+        int iStrength = Game.C4S.Weather.Rain.Evaluate();
+        LaunchCloud(iX, -1, iWidth, iStrength, Game.C4S.Weather.Precipitation);
+      }
   // Lightning
   LightningLevel = Game.C4S.Weather.Lightning.Evaluate();
   // Disasters
@@ -43,7 +48,7 @@ void C4Weather::Execute() {
   }
   // Temperature
   if (!Tick35) {
-    int iTemperature = Climate - (int)(TemperatureRange * cos(6.28 * (float)Season / 100.0));
+    int iTemperature = Climate - StdCosInt(Season, 0.06280000000000001, 1.0, TemperatureRange);
     if (Temperature < iTemperature)
       Temperature++;
     else if (Temperature > iTemperature)
@@ -62,7 +67,9 @@ void C4Weather::Execute() {
     if (!Random(60))
       if (Random(100) < MeteoriteLevel) {
         C4Object *meto;
-        meto = Game.CreateObject(C4ID_Meteor, NO_OWNER, Random(GBackWdt), -10, 0, ftofix((float)(Random(100 + 1) - 50) / 10.0), ftofix(0.0), ftofix(0.2));
+        FIXED xdir = ftofix((Random(100 + 1) - 50) * 0.1);
+        int iX = Random(GBackWdt);
+        meto = Game.CreateObject(C4ID_Meteor, NO_OWNER, iX, -10, 0, xdir, ftofix(0.0), ftofix(0.2));
       }
     // Lightning
     if (!Random(35))
@@ -70,12 +77,18 @@ void C4Weather::Execute() {
         LaunchLightning(Random(GBackWdt), 0, -20, 41, +5, 15);
     // Earthquake
     if (!Random(50))
-      if (Random(100) < EarthquakeLevel)
-        LaunchEarthquake(Random(GBackWdt), Random(GBackHgt));
+      if (Random(100) < EarthquakeLevel) {
+        int iY = Random(GBackHgt);
+        int iX = Random(GBackWdt);
+        LaunchEarthquake(iX, iY);
+      }
     // Volcano
     if (!Random(60))
-      if (Random(100) < VolcanoLevel)
-        LaunchVolcano(Game.Material.Get("Lava"), Random(GBackWdt), GBackHgt - 1, BoundBy(15 * GBackHgt / 500 + Random(10), 10, 60));
+      if (Random(100) < VolcanoLevel) {
+        int iSize = BoundBy(15 * GBackHgt / 500 + Random(10), 10, 60);
+        int iX = Random(GBackWdt);
+        LaunchVolcano(Game.Material.Get("Lava"), iX, GBackHgt - 1, iSize);
+      }
   }
 }
 

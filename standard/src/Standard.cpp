@@ -36,8 +36,7 @@ int Min(int val1, int val2) {
 int Distance(int iX1, int iY1, int iX2, int iY2) { return (int)sqrt(Abs(iX1 - iX2) * Abs(iX1 - iX2) + Abs(iY1 - iY2) * Abs(iY1 - iY2)); }
 
 int Angle(int iX1, int iY1, int iX2, int iY2) {
-  const double pi = 3.141592654;
-  int iAngle = (int)(180.0 * atan2(Abs(iY1 - iY2), Abs(iX1 - iX2)) / pi);
+  int iAngle = StdAtanInt(Abs(iY1 - iY2), Abs(iX1 - iX2), 57.29577950560105, 1.0);
   if (iX2 > iX1) {
     if (iY2 < iY1)
       iAngle = 90 - iAngle;
@@ -945,3 +944,4 @@ DWORD time_msecs() {
 //------------------------- A global variable used by StdRandom -------------------------------
 
 int RandomCount = 0;
+DWORD RandomHold = 1;

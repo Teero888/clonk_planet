@@ -4,13 +4,20 @@
 
 #include <C4Include.h>
 
+#include <map>
+
 //=============================== C4ControlJoinClient ================================================
+
+// Host: streams of clients which wait for their runtime join
+static std::map<uint32_t, C4Stream *> JoinStreams;
+
+static_assert(sizeof(C4ControlJoinClient) == 520 && sizeof(C4ControlJoinPlayer) == 784, "Packet layout of the original engine");
 
 C4ControlJoinClient::C4ControlJoinClient() { Default(); }
 
 void C4ControlJoinClient::Default() {
   Name[0] = 0;
-  pStream = NULL;
+  Stream = 0;
 }
 
 void C4ControlJoinClient::Clear() { Default(); }
@@ -23,8 +30,13 @@ void C4ControlJoinClient::Execute() {
   Game.SyncClearance();
   // Host: handle join
   if (Game.Network.Active && Game.Network.Host) {
-    // Notice the stream pointer is valid to the host only
-    Game.Network.HandleJoin(pStream);
+    // Notice the stream number is valid to the host only
+    auto itStream = JoinStreams.find(Stream);
+    if (itStream != JoinStreams.end()) {
+      C4Stream *pStream = itStream->second;
+      JoinStreams.erase(itStream);
+      Game.Network.HandleJoin(pStream);
+    }
   }
   // Client: notice join
   else {
@@ -98,6 +110,7 @@ void C4ControlPacket::Execute() {
     // Get player join data
     C4ControlJoinPlayer pk;
     memcpy(&pk, Data, sizeof(C4ControlJoinPlayer));
+    PathFromNetwork(pk.Filename);
     // Local player (join from local file)
     if (pk.AtClient == Game.Network.GetClientNumber()) {
       Game.JoinPlayer(pk.Filename, pk.AtClient, pk.AtClientName);
@@ -288,6 +301,7 @@ BOOL C4Control::AddJoinPlayer(const char *szFilename) {
   // Set packet data
   C4ControlJoinPlayer JoinPlayer;
   SCopy(szFilename, JoinPlayer.Filename, _MAX_PATH);
+  PathToNetwork(JoinPlayer.Filename);
   JoinPlayer.AtClient = Game.Network.GetClientNumber();
   SCopy(Game.Network.LocalName, JoinPlayer.AtClientName, C4MaxTitle);
   // Add packet (with player file added)
@@ -383,8 +397,10 @@ BOOL C4Control::AddJoinClient(C4Stream *pStream) {
   // Set packet data
   C4ControlJoinClient JoinClient;
   SCopy(pStream->GetPeerName(), JoinClient.Name, C4MaxTitle);
-  // Notice stream pointer will be valid for host only
-  JoinClient.pStream = pStream;
+  // Notice stream number will be valid for host only
+  static uint32_t iLastStream = 0;
+  JoinClient.Stream = ++iLastStream;
+  JoinStreams[JoinClient.Stream] = pStream;
   // Add packet
   C4Packet Packet;
   Packet.Set(C4PK_JoinClient, &JoinClient, sizeof(C4ControlJoinClient));

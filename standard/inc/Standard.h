@@ -166,6 +166,7 @@ void StdBlit(BYTE *bypSource, int iSourcePitch, int iSrcBufHgt, int iSrcX, int i
              int iTrgHgt, int iBytesPerPixel = 1, bool fFlip = false);
 
 #include <Fixed.h>
+#include <StdMath.h>
 
 DWORD time_msecs();
 #endif

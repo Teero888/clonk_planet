@@ -8,9 +8,15 @@ void Splash(int tx, int ty, int amt, C4Object *pByObj) {
   int cnt;
   // Splash bubbles and liquid
   for (cnt = 0; cnt < amt; cnt++) {
-    BubbleOut(tx + Random(16) - 8, ty + Random(16) - 6);
-    if (GBackLiquid(tx, ty))
-      Game.PXS.Create(Game.Landscape.ExtractMaterial(tx, ty), tx, ty - 10, (float)(Random(201) - 100) / 100.0, (float)-Random(250) / 100.0);
+    // Order of the random numbers as in the original (last parameter first)
+    int by = ty + Random(16) - 6;
+    int bx = tx + Random(16) - 8;
+    BubbleOut(bx, by);
+    if (GBackLiquid(tx, ty)) {
+      double ydir = -Random(250) * 0.01;
+      double xdir = (Random(201) - 100) * 0.01;
+      Game.PXS.Create(Game.Landscape.ExtractMaterial(tx, ty), tx, ty - 10, xdir, ydir);
+    }
   }
   // Splash sound
   if (amt >= 20)

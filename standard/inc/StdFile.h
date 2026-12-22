@@ -7,6 +7,11 @@
 #else
 #define Backslash '\\'
 #endif
+
+// Paths in network packets, references and scenario cores use the backslash of the original engine
+// on all systems.
+void PathToNetwork(char *szPath);
+void PathFromNetwork(char *szPath);
 #define Wildcard '*'
 
 /* File attribute constants for _findfirst() */

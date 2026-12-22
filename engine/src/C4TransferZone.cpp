@@ -79,8 +79,7 @@ BOOL C4TransferZones::Add(int iX, int iY, int iWdt, int iHgt, C4Object *pObj) {
 
 void C4TransferZones::Synchronize() {
   Clear();
-  if (Game.FrameCounter > 0)
-    Game.Objects.UpdateTransferZones();
+  Game.Objects.UpdateTransferZones();
 }
 
 C4TransferZone *C4TransferZones::Find(int iX, int iY) {

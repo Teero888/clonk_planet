@@ -141,6 +141,7 @@ BOOL ValidFilenameCharacter(char cChar) {
 int C4MasterServerClient::Run() {
   printf("C4MasterServerClient::Run() thread started. Address: %s, Directory: %s\n", Address, Directory);
   int KeepTime = 0;
+  bool HalfSecond = false;
   int ReferenceTime = ReferencePeriod;
 
   // Log sign up
@@ -215,10 +216,13 @@ int C4MasterServerClient::Run() {
       }
     }
 
-    // Delay
+    // Delay (periods are in seconds; half a second to end the thread faster)
     Sleep(500);
-    ReferenceTime++;
-    KeepTime++;
+    if (HalfSecond) {
+      ReferenceTime++;
+      KeepTime++;
+    }
+    HalfSecond = !HalfSecond;
   }
 
   // Send delete

@@ -9,7 +9,8 @@
 // The registry is emulated by the user's clonk.ini (see StdIniRegistry.h), created from the
 // defaults next to the executable.
 static CStdIniRegistry *g_registry = nullptr;
-static std::string g_registryPath;
+// (never destroyed, like the registry: settings are still saved by destructors of global objects)
+static std::string &g_registryPath = *new std::string;
 
 static std::string GetDefaultsPath() {
   char buf[1024];

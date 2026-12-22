@@ -282,12 +282,8 @@ void C4Player::PlaceReadyCrew(int tx1, int tx2, int ty, C4Object *FirstBase) {
         continue;
       ctx = tx1 + Random(tx2 - tx1);
       cty = ty;
-      if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition) {
-        intptr_t lctx = ctx, lcty = cty;
-        FindSolidGround(lctx, lcty, pDef->Shape.Wdt * 3);
-        ctx = (int)lctx;
-        cty = (int)lcty;
-      }
+      if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition)
+        FindSolidGround(ctx, cty, pDef->Shape.Wdt * 3);
       // Create object
       if (nobj = Game.CreateInfoObject(pInfo, Number, ctx, cty)) {
         // Add object to crew
@@ -321,12 +317,8 @@ void C4Player::PlaceReadyCrew(int tx1, int tx2, int ty, C4Object *FirstBase) {
         // Crew placement location
         ctx = tx1 + Random(tx2 - tx1);
         cty = ty;
-        if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition) {
-          intptr_t lctx = ctx, lcty = cty;
-          FindSolidGround(lctx, lcty, pDef->Shape.Wdt * 3);
-          ctx = (int)lctx;
-          cty = (int)lcty;
-        }
+        if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition)
+          FindSolidGround(ctx, cty, pDef->Shape.Wdt * 3);
         // Create object
         if (nobj = Game.CreateInfoObject(pInfo, Number, ctx, cty)) {
           // Add object to crew
@@ -361,26 +353,20 @@ void C4Player::PlaceReadyBase(int &tx, int &ty, C4Object **pFirstBase) {
       for (cnt2 = 0; cnt2 < Game.C4S.PlrStart[PlrStartIndex].ReadyBase.GetCount(cnt); cnt2++) {
         ctx = tx;
         cty = ty;
-        {
-          intptr_t lctx = ctx, lcty = cty;
-          if (Game.C4S.PlrStart[PlrStartIndex].EnforcePosition || FindConSiteSpot(lctx, lcty, def->Shape.Wdt, def->Shape.Hgt, def->Category, 20)) {
-            ctx = (int)lctx;
-            cty = (int)lcty;
-            if (cbase = Game.CreateObjectConstruction(cid, Number, ctx, cty, FullCon, TRUE)) {
-              // FirstBase
-              if (!(*pFirstBase))
-                if (cbase->Def->CanBeBase) {
-                  *pFirstBase = cbase;
-                  tx = (*pFirstBase)->x;
-                  ty = (*pFirstBase)->y;
-                }
-              // First power plant
-              if (cbase->Def->LineConnect & C4D_Power_Generator)
-                if (!fpower)
-                  fpower = cbase;
-            }
+        if (Game.C4S.PlrStart[PlrStartIndex].EnforcePosition || FindConSiteSpot(ctx, cty, def->Shape.Wdt, def->Shape.Hgt, def->Category, 20))
+          if (cbase = Game.CreateObjectConstruction(cid, Number, ctx, cty, FullCon, TRUE)) {
+            // FirstBase
+            if (!(*pFirstBase))
+              if (cbase->Def->CanBeBase) {
+                *pFirstBase = cbase;
+                tx = (*pFirstBase)->x;
+                ty = (*pFirstBase)->y;
+              }
+            // First power plant
+            if (cbase->Def->LineConnect & C4D_Power_Generator)
+              if (!fpower)
+                fpower = cbase;
           }
-        }
       }
   }
 
@@ -405,12 +391,8 @@ void C4Player::PlaceReadyVehic(int tx1, int tx2, int ty, C4Object *FirstBase) {
       for (cnt2 = 0; cnt2 < Game.C4S.PlrStart[PlrStartIndex].ReadyVehic.GetCount(cnt); cnt2++) {
         ctx = tx1 + Random(tx2 - tx1);
         cty = ty;
-        if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition) {
-          intptr_t lctx = ctx, lcty = cty;
-          FindLevelGround(lctx, lcty, def->Shape.Wdt, 6);
-          ctx = (int)lctx;
-          cty = (int)lcty;
-        }
+        if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition)
+          FindLevelGround(ctx, cty, def->Shape.Wdt, 6);
         if (cobj = Game.CreateObject(cid, Number, ctx, cty)) {
           if (FirstBase) // First base overrides target location
           {
@@ -439,12 +421,8 @@ void C4Player::PlaceReadyMaterial(int tx1, int tx2, int ty, C4Object *FirstBase)
         for (cnt2 = 0; cnt2 < Game.C4S.PlrStart[PlrStartIndex].ReadyMaterial.GetCount(cnt); cnt2++) {
           ctx = tx1 + Random(tx2 - tx1);
           cty = ty;
-          if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition) {
-            intptr_t lctx = ctx, lcty = cty;
-            FindSolidGround(lctx, lcty, def->Shape.Wdt);
-            ctx = (int)lctx;
-            cty = (int)lcty;
-          }
+          if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition)
+            FindSolidGround(ctx, cty, def->Shape.Wdt);
           Game.CreateObject(cid, Number, ctx, cty);
         }
     }
@@ -514,12 +492,8 @@ BOOL C4Player::ScenarioInit() {
   Game.Landscape.LockQBA();
 
   // Place to solid ground
-  if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition) {
-    intptr_t lptx = ptx, lpty = pty;
-    FindSolidGround(lptx, lpty, 30);
-    ptx = (int)lptx;
-    pty = (int)lpty;
-  }
+  if (!Game.C4S.PlrStart[PlrStartIndex].EnforcePosition)
+    FindSolidGround(ptx, pty, 30);
 
   // Place Readies
   C4Object *FirstBase = NULL;
