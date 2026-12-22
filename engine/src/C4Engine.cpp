@@ -45,7 +45,7 @@ BOOL C4Engine::Init(HINSTANCE hinst, HWND hwnd, BOOL fFullscreen) {
   Game.GraphicsSystem.GraphicsGo = TRUE;
 
   // Init DirectSound
-  if (Config.Sound.RXSound)
+  if (Config.Sound.RXSound && !fDedicatedServer)
     if (!InitDirectSound(hwnd)) {
       Config.Sound.RXSound = FALSE;
       Log(LoadResStr(IDS_ERR_DSOUND));
