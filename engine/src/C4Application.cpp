@@ -221,6 +221,21 @@ static int GLFWKeyToVK(int key) {
   }
 }
 
+// Was the last key an answer to the quit prompt or the end of the game? Then it is not for the chat, too
+static bool g_keyForPrompt = false;
+
+// Text for the chat line (WM_CHAR of the original)
+static void ChatChar(char c) {
+  if (!g_keyForPrompt)
+    Game.GraphicsSystem.MessageBoard.CharIn(c);
+}
+
+static void glfw_char_callback(GLFWwindow *window, unsigned int codepoint) {
+  // The characters that the game's 8 bit texts and its font have in common with Unicode
+  if (Inside((int)codepoint, 0x20, 0x7E) || Inside((int)codepoint, 0xA0, 0xFF))
+    ChatChar((char)codepoint);
+}
+
 static void glfw_key_callback(GLFWwindow *window, int key, int scancode, int action, int mods) {
   // Alt+Enter: full screen or window, also for the next games
   if (key == GLFW_KEY_ENTER && (mods & GLFW_MOD_ALT)) {
@@ -231,9 +246,15 @@ static void glfw_key_callback(GLFWwindow *window, int key, int scancode, int act
     return;
   }
   if (action == GLFW_PRESS || action == GLFW_REPEAT) {
+    g_keyForPrompt = FullScreen.HoldAbort || FullScreen.HoldGameOver;
     int vk = GLFWKeyToVK(key);
     if (vk)
       Game.KeyboardInput(vk, (mods & GLFW_MOD_ALT) != 0);
+    // GLFW sends no characters for these keys
+    if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)
+      ChatChar('\r');
+    else if (key == GLFW_KEY_BACKSPACE)
+      ChatChar('\b');
   }
 }
 
@@ -346,6 +367,7 @@ int C4Application::HandleMessage() {
     static bool callbacksSet = false;
     if (!callbacksSet) {
       glfwSetKeyCallback(window, glfw_key_callback);
+      glfwSetCharCallback(window, glfw_char_callback);
       glfwSetMouseButtonCallback(window, glfw_mouse_button_callback);
       glfwSetCursorPosCallback(window, glfw_cursor_pos_callback);
       callbacksSet = true;

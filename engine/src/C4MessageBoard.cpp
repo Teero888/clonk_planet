@@ -195,7 +195,8 @@ BOOL C4MessageBoard::CharIn(char cChar) {
 }
 
 BOOL C4MessageBoard::StartTypeIn(BOOL fCommand) {
-  if (!Active)
+  // The startup log (loading, lobby) has no line for it
+  if (!Active || Startup)
     return FALSE;
   if (TypeIn)
     return FALSE;
