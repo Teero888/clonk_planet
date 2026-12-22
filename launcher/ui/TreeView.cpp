@@ -773,7 +773,8 @@ void TreeView::mouseDown(const MouseEvent &e) {
     return;
   setFocus();
   const Hit h = hitTest(e.pos);
-  if (h.item && (h.flags & TVHT_ONITEM)) {
+  // the pressed item is highlighted, but not for its check box, which does not select it
+  if (h.item && (h.flags & (TVHT_ONITEMICON | TVHT_ONITEMLABEL))) {
     focused_ = h.item;
     update();
   }
@@ -899,9 +900,14 @@ void TreeView::mouseDoubleClick(const MouseEvent &e) {
     mouseDown(e);
     return;
   }
+  Hit h = hitTest(e.pos);
+  // on a check box it is a second click, which must not open the item or the selected one
+  if (h.item && (h.flags & TVHT_ONITEMSTATEICON)) {
+    mouseDown(e);
+    return;
+  }
   stopEditTimer();
   press_ = PressNone;
-  Hit h = hitTest(e.pos);
   if (!h.item)
     return;
   if (onDoubleClick && onDoubleClick())
@@ -923,8 +929,7 @@ void TreeView::mouseDoubleClick(const MouseEvent &e) {
     break;
   case TVHT_ONITEMLABEL:
   case TVHT_ONITEMICON:
-  case TVHT_ONITEMBUTTON:
-  case TVHT_ONITEMSTATEICON: toggle(h.item, true); break;
+  case TVHT_ONITEMBUTTON: toggle(h.item, true); break;
   default: break;
   }
 }

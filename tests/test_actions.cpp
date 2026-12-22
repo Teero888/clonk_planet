@@ -10,6 +10,7 @@
 #include "Res.h"
 #include "TextDoc.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -101,20 +102,20 @@ int main(int argc, char **argv) {
         CHECK(saved.load((tmp / "clonk.ini").string()) && saved.getValue("Explorer\\Definitions", "") == "Hazard.c4d;Objects.c4d");
         // it cannot be deactivated: button, space bar and check box
         const ItemPath objects = root.child("Objects.c4d"), hazard = root.child("Hazard.c4d");
-        auto clickCheckBox = [&](const ItemPath &path) {
+        auto pressItem = [&](const ItemPath &path, unsigned part) { // returns the position in the window
             TreeView *t = w.tree();
             const Rect r = t->itemRect(w.findItem(path), true);
-            for (int x = r.left; x >= 0; x--) {
-                const Point p{x, (r.top + r.bottom) / 2};
-                if (!(t->hitTest(p).flags & TVHT_ONITEMSTATEICON))
-                    continue;
-                const Point in_window = t->mapToWindow(p);
-                w.injectMouseMove(in_window);
-                w.injectMouseButton(in_window, MouseButton::Left, true, 0);
-                w.injectMouseButton(in_window, MouseButton::Left, false, 0);
-                return true;
-            }
-            return false;
+            Point p{r.left + 3, (r.top + r.bottom) / 2};
+            while (p.x > 0 && !(t->hitTest(p).flags & part))
+                p.x--;
+            CHECK(t->hitTest(p).flags & part);
+            p = t->mapToWindow(p);
+            w.injectMouseMove(p);
+            w.injectMouseButton(p, MouseButton::Left, true, 0);
+            return p;
+        };
+        auto clickCheckBox = [&](const ItemPath &path) {
+            w.injectMouseButton(pressItem(path, TVHT_ONITEMSTATEICON), MouseButton::Left, false, 0);
         };
         auto refused = [&](const std::function<void()> &fn) {
             answering(IDOK, [&] { fn(); pump(); });
@@ -125,13 +126,51 @@ int main(int argc, char **argv) {
         CHECK(w.selectedItem() && w.selectedItem()->activated);
         CHECK(refused([&] { w.button(MainWindow::IDC_ACTIVATE)->click(); }));
         CHECK(refused([&] { w.setFocusWidget(w.tree()); w.injectKey({VK_SPACE}, true); }));
-        CHECK(refused([&] { CHECK(clickCheckBox(objects)); }));
+        CHECK(refused([&] { clickCheckBox(objects); }));
         // other packs can
         w.selectPath(hazard);
-        CHECK(clickCheckBox(hazard));
+        clickCheckBox(hazard);
         CHECK(!w.selectedItem()->activated && launcher::cfg("Explorer\\Definitions") == "Objects.c4d");
         w.button(MainWindow::IDC_ACTIVATE)->click();
         CHECK(w.selectedItem()->activated && launcher::cfg("Explorer\\Definitions") == "Objects.c4d;Hazard.c4d");
+        // a press on the check box of another item leaves the highlight where it is, one on the label moves it
+        auto sameImage = [](const Image &a, const Image &b) {
+            for (int y = 0; y < a.height(); y++)
+                if (!std::equal(a.row(y), a.row(y) + a.width(), b.row(y)))
+                    return false;
+            return a.width() == b.width() && a.height() == b.height();
+        };
+        w.setFocusWidget(w.tree());
+        const Image before = w.render();
+        Point pressed = pressItem(objects, TVHT_ONITEMSTATEICON);
+        CHECK(sameImage(before, w.render()));
+        answering(IDOK, [&] { w.injectMouseButton(pressed, MouseButton::Left, false, 0); pump(); });
+        CHECK(w.selectedItem()->filename == "Hazard.c4d" && sameImage(before, w.render()));
+        pressed = pressItem(objects, TVHT_ONITEMLABEL);
+        CHECK(!sameImage(before, w.render()));
+        w.injectMouseButton(pressed, MouseButton::Left, false, 0);
+        CHECK(w.selectedItem()->filename == "Objects.c4d");
+        // a double click on a check box is two clicks: it opens neither its item nor the selected scenario
+        auto doubleClick = [&](const ItemPath &path, unsigned part) {
+            const Point p = pressItem(path, part);
+            w.injectMouseButton(p, MouseButton::Left, false, 0);
+            w.injectMouseButton(p, MouseButton::Left, true, 0);
+            w.injectMouseButton(p, MouseButton::Left, false, 0);
+            pump();
+        };
+        const std::string packs = launcher::cfg("Explorer\\Definitions");
+        w.selectPath(root.child("Joki.c4p"));
+        doubleClick(hazard, TVHT_ONITEMSTATEICON);
+        CHECK(!w.findItem(hazard)->expanded() && w.selectedItem()->filename == "Joki.c4p" && launcher::cfg("Explorer\\Definitions") == packs);
+        // on the label and the icon it opens and closes the item
+        doubleClick(hazard, TVHT_ONITEMLABEL);
+        CHECK(w.findItem(hazard)->expanded() && w.selectedItem()->filename == "Hazard.c4d");
+        doubleClick(hazard, TVHT_ONITEMICON);
+        CHECK(!w.findItem(hazard)->expanded());
+        w.selectPath(root.child("Easy.c4f").child("Goldmine.c4s"));
+        CHECK(w.selectedItem() && w.selectedItem()->type == T_Scenario);
+        answering(IDOK, [&] { doubleClick(hazard, TVHT_ONITEMSTATEICON); });
+        CHECK(dialogs == 0 && !w.gameRunning() && launcher::cfg("Explorer\\Definitions") == packs);
 
         // Rename: the file, the name inside, the participants
         w.selectPath(root.child("Joki.c4p"));

@@ -54,6 +54,7 @@ CStdConfigValue C4ConfigMap[] =
         {CFG_Integer, "DDrawAccel", ofC4Cfg(Graphics.DDrawAccel), 1},
         {CFG_Integer, "VerboseObjectLoading", ofC4Cfg(Graphics.VerboseObjectLoading), 0},
         {CFG_Integer, "VideoModule", ofC4Cfg(Graphics.VideoModule), 0},
+        {CFG_Integer, "Fullscreen", ofC4Cfg(Graphics.Fullscreen), 0},
 
         {CFG_Section, "Sound", 0, 0},
         {CFG_Integer, "RXSound", ofC4Cfg(Sound.RXSound), 1},

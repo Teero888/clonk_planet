@@ -26,6 +26,11 @@ struct CGLSurface {
 // Global instance
 CStdDDraw *lpDDraw = NULL;
 static GLFWwindow *g_window = NULL;
+// Position and size of the window to return to from full screen
+static struct {
+  int iX, iY, iWdt, iHgt;
+  BOOL fMaximized;
+} g_windowRect;
 static GLuint g_paletteTex = 0;
 static GLuint g_shaderProgramScreen = 0;
 static GLuint g_shaderProgramBlit = 0;
@@ -363,9 +368,25 @@ BOOL CStdDDraw::Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUse
     glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
   glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
 
-  printf("glfwCreateWindow(%dx%d)...\n", iResX, iResY);
-  // Force windowed mode to avoid driver crashes
-  g_window = glfwCreateWindow(iResX, iResY, "Clonk Planet", NULL, NULL);
+  // Full screen: the monitor keeps its mode, the picture is scaled
+  GLFWmonitor *pMonitor = Fullscreen && !getenv("CLONK_TEST_HEADLESS") ? glfwGetPrimaryMonitor() : NULL;
+  const GLFWvidmode *pMode = pMonitor ? glfwGetVideoMode(pMonitor) : NULL;
+  if (pMode) {
+    glfwWindowHint(GLFW_RED_BITS, pMode->redBits);
+    glfwWindowHint(GLFW_GREEN_BITS, pMode->greenBits);
+    glfwWindowHint(GLFW_BLUE_BITS, pMode->blueBits);
+    glfwWindowHint(GLFW_REFRESH_RATE, pMode->refreshRate);
+    printf("glfwCreateWindow(%dx%d, full screen)...\n", pMode->width, pMode->height);
+    g_window = glfwCreateWindow(pMode->width, pMode->height, "Clonk Planet", pMonitor, NULL);
+    // The window after leaving full screen: in the middle of the monitor
+    int iX = 0, iY = 0, iWdt = 0, iHgt = 0;
+    glfwGetMonitorWorkarea(pMonitor, &iX, &iY, &iWdt, &iHgt);
+    g_windowRect = {iX + std::max(0, (iWdt - iResX) / 2), iY + std::max(0, (iHgt - iResY) / 2), iResX, iResY, FALSE};
+  }
+  if (!g_window) {
+    printf("glfwCreateWindow(%dx%d)...\n", iResX, iResY);
+    g_window = glfwCreateWindow(iResX, iResY, "Clonk Planet", NULL, NULL);
+  }
   if (!g_window)
     return FALSE;
   printf("glfwCreateWindow successful\n");
@@ -1128,18 +1149,54 @@ BOOL CStdDDraw::SetDisplayMode(int iResX, int iResY, int iColorDepth) {
   return TRUE;
 }
 
-BOOL CStdDDraw::SetCooperativeLevel(HWND hWnd, DWORD dwLevel) {
+// The monitor with the largest part of the window
+static GLFWmonitor *WindowMonitor() {
+  int iX = 0, iY = 0, iWdt = 0, iHgt = 0, iCount = 0, iBest = 0;
+  glfwGetWindowPos(g_window, &iX, &iY);
+  glfwGetWindowSize(g_window, &iWdt, &iHgt);
+  GLFWmonitor *pResult = glfwGetPrimaryMonitor();
+  GLFWmonitor **ppMonitors = glfwGetMonitors(&iCount);
+  for (int cnt = 0; cnt < iCount; cnt++) {
+    int iMonX, iMonY;
+    glfwGetMonitorPos(ppMonitors[cnt], &iMonX, &iMonY);
+    const GLFWvidmode *pMode = glfwGetVideoMode(ppMonitors[cnt]);
+    if (!pMode)
+      continue;
+    const int iVisWdt = std::min(iX + iWdt, iMonX + pMode->width) - std::max(iX, iMonX);
+    const int iVisHgt = std::min(iY + iHgt, iMonY + pMode->height) - std::max(iY, iMonY);
+    if (iVisWdt > 0 && iVisHgt > 0 && iVisWdt * iVisHgt > iBest) {
+      iBest = iVisWdt * iVisHgt;
+      pResult = ppMonitors[cnt];
+    }
+  }
+  return pResult;
+}
+
+BOOL CStdDDraw::IsFullscreen() { return g_window && glfwGetWindowMonitor(g_window); }
+
+BOOL CStdDDraw::SetFullscreen(BOOL fFullscreen) {
   if (std::this_thread::get_id() != g_mainThreadId)
     return FALSE;
   if (!g_window)
     return FALSE;
-  // DDraw levels: DDSCL_FULLSCREEN (0x00000001)
-  if (dwLevel & 0x00000001) {
-    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
-    const GLFWvidmode *mode = glfwGetVideoMode(monitor);
-    glfwSetWindowMonitor(g_window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+  if (!fFullscreen == !IsFullscreen())
+    return TRUE;
+  if (fFullscreen) {
+    GLFWmonitor *pMonitor = WindowMonitor();
+    const GLFWvidmode *pMode = pMonitor ? glfwGetVideoMode(pMonitor) : NULL;
+    if (!pMode)
+      return FALSE;
+    // Remember the window for the way back
+    g_windowRect.fMaximized = glfwGetWindowAttrib(g_window, GLFW_MAXIMIZED);
+    if (g_windowRect.fMaximized)
+      glfwRestoreWindow(g_window);
+    glfwGetWindowPos(g_window, &g_windowRect.iX, &g_windowRect.iY);
+    glfwGetWindowSize(g_window, &g_windowRect.iWdt, &g_windowRect.iHgt);
+    glfwSetWindowMonitor(g_window, pMonitor, 0, 0, pMode->width, pMode->height, pMode->refreshRate);
   } else {
-    glfwSetWindowMonitor(g_window, NULL, 100, 100, 800, 600, 0);
+    glfwSetWindowMonitor(g_window, NULL, g_windowRect.iX, g_windowRect.iY, g_windowRect.iWdt, g_windowRect.iHgt, GLFW_DONT_CARE);
+    if (g_windowRect.fMaximized)
+      glfwMaximizeWindow(g_window);
   }
   return TRUE;
 }

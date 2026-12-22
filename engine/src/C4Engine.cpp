@@ -22,7 +22,7 @@ BOOL C4Engine::Init(HINSTANCE hinst, HWND hwnd, BOOL fFullscreen) {
   Log(OSTR);
 
   // Initialize DirectDraw
-  if (!DDraw.Init(hwnd, fFullscreen, Config.Graphics.ResX, Config.Graphics.ResY, FALSE)) {
+  if (!DDraw.Init(hwnd, Config.Graphics.Fullscreen, Config.Graphics.ResX, Config.Graphics.ResY, FALSE)) {
     Log(LoadResStr(IDS_ERR_DDRAW));
     return FALSE;
   }

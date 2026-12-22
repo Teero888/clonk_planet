@@ -14,6 +14,7 @@ This is a port of Clonk Planet (originally released in 1999-2000 by RedWolf Desi
 Ready to play builds for Linux and Windows are on the [releases page](../../releases): extract the archive
 and run `clonk_launcher` (`clonk_launcher.exe`). The game folder is written to (players, savegames), so
 extract it somewhere writable. The Linux build needs glibc 2.35 or newer.
+Alt+Enter switches between the window and full screen during the game.
 
 ## Building on Linux
 

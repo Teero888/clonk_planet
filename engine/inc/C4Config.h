@@ -53,6 +53,7 @@ public:
   int SmokeLevel;
   int DDrawAccel;
   int VideoModule;
+  int Fullscreen;
   // Determined at run-time
   int ResX, ResY;
 

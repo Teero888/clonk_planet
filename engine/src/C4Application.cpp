@@ -221,6 +221,14 @@ static int GLFWKeyToVK(int key) {
 }
 
 static void glfw_key_callback(GLFWwindow *window, int key, int scancode, int action, int mods) {
+  // Alt+Enter: full screen or window, also for the next games
+  if (key == GLFW_KEY_ENTER && (mods & GLFW_MOD_ALT)) {
+    if (action == GLFW_PRESS) {
+      Engine.DDraw.SetFullscreen(!Engine.DDraw.IsFullscreen());
+      Config.Graphics.Fullscreen = Engine.DDraw.IsFullscreen();
+    }
+    return;
+  }
   if (action == GLFW_PRESS || action == GLFW_REPEAT) {
     int vk = GLFWKeyToVK(key);
     if (vk)

@@ -32,6 +32,9 @@ protected:
 public:
   // General
   BOOL Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUsePageLock);
+  // Full screen (the picture is scaled, the monitor keeps its mode) or window
+  BOOL SetFullscreen(BOOL fFullscreen);
+  BOOL IsFullscreen();
   void Clear();
   void Default();
   BOOL PageFlip();
@@ -96,7 +99,6 @@ protected:
   BOOL CreatePrimarySurfaces(BOOL fFlipAttach);
   BOOL Error(const char *szMsg);
   BOOL SetDisplayMode(int iResX, int iResY, int iColorDepth);
-  BOOL SetCooperativeLevel(HWND hWnd, DWORD dwLevel);
   BOOL CreateDirectDraw();
   int SfcCall(HRESULT ddrval);
   BOOL SurfaceSetColorKey(SURFACE sfcSurface, BYTE byCol);
