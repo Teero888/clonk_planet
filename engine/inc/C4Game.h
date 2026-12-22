@@ -68,6 +68,7 @@ public:
   int Rules;
   static volatile BOOL GameGo;
   static volatile BOOL TimeGo;
+  static DWORD NextFrameTime; // when GameGo is set again (time_msecs)
 
 public:
   // Init and execution
@@ -82,12 +83,14 @@ public:
   void FixRandom(int iSeed);
   BOOL Init(const char *szCmdLine);
   BOOL Execute();
+  BOOL ExecuteFrame();
+  BOOL FrameDue(int iMsecs);
   BOOL Save(C4Group &hGroup, BOOL fSaveGame, BOOL fNetwork);
   BOOL SaveNetworkReference(C4Group &hGroup, BOOL fDenied = FALSE);
   BOOL JoinPlayer(const char *szFilename, int iAtClient, const char *szAtClientName);
   BOOL DoGameOver();
   BOOL QuickSave(BOOL fSaveGame);
-  BOOL ExecuteControl();
+  BOOL ExecuteControl(int iReserve = 0);
   DWORD ControlTime();
   // Network
   void Synchronize();

@@ -27,12 +27,15 @@ protected:
   C4Stream *pControlStream;
   C4Stream *pInputStream;
   C4NetworkClient *Next;
+  DWORD NetReadyTime;  // Client side: when the input was sent (time_msecs)
+  int AnswerTimeEighth; // and how long the host took to answer lately (1/8 ms)
 
 public:
   // Client side
   BOOL Join(const char *szServerName, const char *szServerAddress, BOOL fRetrieveNetworkGame);
   BOOL GetNetGo(C4Packet &rControl);
   BOOL SendNetReady(C4Packet &rControl);
+  int AnswerTime();
   BOOL SendJoinReady();
   BOOL SendInput(C4Packet &rInput);
   BOOL SendSync();

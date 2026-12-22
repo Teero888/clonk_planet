@@ -135,6 +135,18 @@ BOOL C4Network::Execute() {
   return TRUE;
 }
 
+// Is it time to exchange the control for the next frame? iReserve: additional time in ms
+BOOL C4Network::ControlDue(int iReserve) {
+  // Nobody to wait for: right before the frame
+  if (!Active || (Host && !GetClientCount()))
+    return Game.GameGo;
+  // Host: answers as soon as all clients are ready
+  if (Host)
+    return TRUE;
+  // Client: just early enough for the host's answer to be back in time
+  return Client.NetReady || Game.FrameDue(Client.AnswerTime() + iReserve);
+}
+
 BOOL C4Network::Init(BOOL fHost, const char *szLocalName, const char *szLocalAddress) {
 
   printf("C4Network::Init: Active=%d, fHost=%d, Host=%d\n", Active, fHost, Host);

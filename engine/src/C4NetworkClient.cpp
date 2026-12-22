@@ -167,6 +167,8 @@ void C4NetworkClient::Default() {
   NetGo = FALSE;
   OutOfSync = FALSE;
   Deactivated = FALSE;
+  NetReadyTime = 0;
+  AnswerTimeEighth = CRITICAL_MSEC * 8;
 }
 
 void C4NetworkClient::Clear() {
@@ -428,6 +430,9 @@ BOOL C4NetworkClient::GetNetGo(C4Packet &rControl) // Nonblocking
     return FALSE;
   }
   NetGo = TRUE;
+  // Answer time: rises at once and falls slowly (by some ms per second), at most one frame
+  const int iTime = Min((int)(time_msecs() - NetReadyTime), CRITICAL_MSEC);
+  AnswerTimeEighth = Max(iTime * 8, AnswerTimeEighth - 1);
   // Net ready flag
   NetReady = FALSE;
   // Success
@@ -449,10 +454,14 @@ BOOL C4NetworkClient::SendNetGo(C4Packet &rControl) // Blocking
   return TRUE;
 }
 
+// Client side: expected time from SendNetReady to GetNetGo in ms, with a reserve for the main loop
+int C4NetworkClient::AnswerTime() { return AnswerTimeEighth / 8 + 3; }
+
 BOOL C4NetworkClient::SendNetReady(C4Packet &rControl) // Blocking
 {
   if (!Active)
     return TRUE;
+  NetReadyTime = time_msecs();
   // Send net ready, client control pack
   // Hopefully doesn't block due to buffered socket output
   if (!StreamOk(pControlStream->PutPacket(rControl))) {

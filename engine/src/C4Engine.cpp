@@ -37,6 +37,8 @@ BOOL C4Engine::Init(HINSTANCE hinst, HWND hwnd, BOOL fFullscreen) {
       SetRegistryDWord(HKEY_LOCAL_MACHINE, "Software\\Microsoft\\DirectDraw", "EmulationOnly", 1);
   }
 
+  SetCriticalTimer(hwnd);
+
   // On Linux, we need some way to drive Game.GameGo and GraphicsGo
   // For now, let's just set them to TRUE or handle them in the loop.
   Game.GameGo = TRUE;
@@ -55,6 +57,7 @@ BOOL C4Engine::Init(HINSTANCE hinst, HWND hwnd, BOOL fFullscreen) {
 void C4Engine::Clear() {
   // Clear direct sound
   DeInitDirectSound();
+  CloseCriticalTimer();
   // Clear direct draw
   DDraw.Clear();
 
@@ -67,11 +70,22 @@ void CALLBACK EngineCriticalTimer(UINT uID, UINT uMsg, DWORD dwUser, DWORD dw1, 
   Game.GameGo = TRUE;
   Game.GraphicsSystem.GraphicsGo = TRUE;
 }
+// The main loop measures the time itself (C4Application::Execute), it needs short sleeps for that
 BOOL C4Engine::SetCriticalTimer(HWND hwnd) {
+#ifdef _WIN32
+  if (!fTimePeriod)
+    CompatTimerResolution(1);
+#endif
+  fTimePeriod = TRUE;
   return TRUE;
 }
 
 void C4Engine::CloseCriticalTimer() {
+#ifdef _WIN32
+  if (fTimePeriod)
+    CompatTimerResolution(0);
+#endif
+  fTimePeriod = FALSE;
 }
 
 

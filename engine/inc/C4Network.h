@@ -56,6 +56,7 @@ public:
   int GetClientNumber();
   // Synchronous control
   BOOL Execute();
+  BOOL ControlDue(int iReserve);
   // Asynchronous control
   BOOL ExecuteControl(C4Control &rControl);
   BOOL ExecuteInput(C4Control &rInput);

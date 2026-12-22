@@ -69,6 +69,7 @@ C4CompilerValue C4CR_Game[] = {
 
 volatile BOOL C4Game::GameGo;
 volatile BOOL C4Game::TimeGo;
+DWORD C4Game::NextFrameTime = 0;
 
 C4Game::C4Game() { Default(); }
 
@@ -444,10 +445,38 @@ extern int iPacketDelay;
 
 BOOL C4Game::Execute() // Returns true if the game is over
 {
+  static BOOL fFrameLate = FALSE;
+  static int iDrawTimeEighth = 0; // (1/8 ms)
+  const int iLastFrame = FrameCounter;
+  const BOOL fGameOver = ExecuteFrame();
 
-  // Graphics
-  if (GraphicsSystem.GraphicsGo)
+  // Graphics: right after the frame, so that the player sees it without delay
+  if (FrameCounter != iLastFrame) {
+    fFrameLate = FALSE;
+    // Network: the control goes first if it would be late after drawing
+    if (Network.Active)
+      ExecuteControl(iDrawTimeEighth / 8 + 1);
+    const DWORD dwTime = time_msecs();
     GraphicsSystem.Execute();
+    // Drawing time: rises at once and falls slowly, at most one frame
+    iDrawTimeEighth = Max(Min((int)(time_msecs() - dwTime), CRITICAL_MSEC) * 8, iDrawTimeEighth - 1);
+  }
+  // No new frame, but the picture has to be renewed. If the network is late, wait for the frame a while
+  else if (GraphicsSystem.GraphicsGo) {
+    if (Network.Active && !Halt && !fFrameLate) {
+      fFrameLate = TRUE;
+      GraphicsSystem.GraphicsGo = FALSE;
+    } else
+      GraphicsSystem.Execute();
+  }
+
+  return fGameOver;
+}
+
+// Is it time for the next frame, or will it be within the given time?
+BOOL C4Game::FrameDue(int iMsecs) { return GameGo || (int)(NextFrameTime - time_msecs()) <= iMsecs; }
+
+BOOL C4Game::ExecuteFrame() {
 
   // Control / Network
   if (!ExecuteControl())
@@ -3135,7 +3164,7 @@ BOOL C4Game::DirectJoinGetReference() {
   return TRUE;
 }
 
-BOOL C4Game::ExecuteControl() {
+BOOL C4Game::ExecuteControl(int iReserve) {
 
   // Asynchronous mode: clients send their input via a separate stream, the host
   // does not wait for the clients but continuously sends out its control
@@ -3185,8 +3214,8 @@ BOOL C4Game::ExecuteControl() {
   // the input packet immediately. All clients wait for each other.
   else {
 
-    // Control
-    if (DoControl) {
+    // Control, as late as possible: input that comes in until then counts for the next frame
+    if (DoControl && Network.ControlDue(iReserve)) {
       // Client join
       ControlJoinClient.Execute();
       // Sync: host add sync check to input

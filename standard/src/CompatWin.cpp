@@ -5,6 +5,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 
 // Path of the running executable (GetModuleFileName of Compat.h)
 extern "C" int CompatGetExePath(char *buf, int size) {
@@ -20,6 +21,14 @@ extern "C" int CompatIsReadablePtr(const void *ptr) {
   if (info.State != MEM_COMMIT) return 0;
   if (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
   return 1;
+}
+
+// Sleep to the millisecond instead of the default timer's 16
+extern "C" void CompatTimerResolution(int on) {
+  if (on)
+    timeBeginPeriod(1);
+  else
+    timeEndPeriod(1);
 }
 
 #endif

@@ -96,10 +96,11 @@ void C4Application::Execute() {
   // Drive engine flags on Linux
   static uint32_t lastTick = 0;
   uint32_t now = glfwGetTime() * 1000;
-  if (now - lastTick >= 28) // ~35 FPS, matching CRITICAL_MSEC
+  if (now - lastTick >= CRITICAL_MSEC) // ~35 FPS
   {
     Game.GameGo = TRUE;
     Game.GraphicsSystem.GraphicsGo = TRUE;
+    Game.NextFrameTime = time_msecs() + CRITICAL_MSEC;
     lastTick = now;
   } else {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
