@@ -181,6 +181,10 @@ bool CStdHttp::GetLocalAddress(const char *szTargetConnect, char *sBuffer) {
   if (!Connect(szTargetConnect)) return false;
   bool fOK = StdNetLocalAddress(Socket, sBuffer, 16);
   Disconnect();
+  // The server runs on this computer: other computers need our address in the network
+  char szLanAddress[16];
+  if (fOK && StdNetIsLoopback(sBuffer) && StdNetLanAddress(szLanAddress, sizeof(szLanAddress)))
+    strcpy(sBuffer, szLanAddress);
   return fOK;
 }
 

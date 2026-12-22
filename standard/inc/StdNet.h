@@ -16,3 +16,7 @@ int StdNetSend(StdNetSocket hSocket, const void *pData, int iSize);
 int StdNetRecv(StdNetSocket hSocket, void *pData, int iSize);
 // Numeric address of our side of the connection.
 bool StdNetLocalAddress(StdNetSocket hSocket, char *szBuffer, int iBufferSize);
+// Whether a numeric address is only valid on this computer (127.x.x.x).
+bool StdNetIsLoopback(const char *szAddress);
+// Numeric address of this computer in its network. False if there is no network.
+bool StdNetLanAddress(char *szBuffer, int iBufferSize);

@@ -99,3 +99,25 @@ bool StdNetLocalAddress(StdNetSocket hSocket, char *szBuffer, int iBufferSize) {
   if (getsockname(hSocket, (sockaddr *)&localAddr, &iSize) != 0) return false;
   return inet_ntop(AF_INET, &localAddr.sin_addr, szBuffer, iBufferSize) != NULL;
 }
+
+bool StdNetIsLoopback(const char *szAddress) { return strncmp(szAddress, "127.", 4) == 0; }
+
+bool StdNetLanAddress(char *szBuffer, int iBufferSize) {
+  if (!NetStartup()) return false;
+  auto s = socket(AF_INET, SOCK_DGRAM, 0);
+#ifdef _WIN32
+  if (s == INVALID_SOCKET) return false;
+#else
+  if (s < 0) return false;
+#endif
+  // Connecting a UDP socket sends nothing, it only selects the network interface: here the one
+  // of the default route (192.0.2.1 is reserved for documentation)
+  sockaddr_in target;
+  memset(&target, 0, sizeof(target));
+  target.sin_family = AF_INET;
+  target.sin_port = htons(9);
+  target.sin_addr.s_addr = htonl(0xC0000201);
+  const bool fOK = connect(s, (sockaddr *)&target, sizeof(target)) == 0 && StdNetLocalAddress((StdNetSocket)s, szBuffer, iBufferSize);
+  CloseSocket(s);
+  return fOK;
+}
