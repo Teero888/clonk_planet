@@ -14,7 +14,7 @@ This is a port of Clonk Planet (originally released in 1999-2000 by RedWolf Desi
 Ready to play builds for Linux and Windows are on the [releases page](../../releases): extract the archive
 and run `clonk_launcher` (`clonk_launcher.exe`). The game folder is written to (players, savegames), so
 extract it somewhere writable. The Linux build needs glibc 2.35 or newer.
-Alt+Enter switches between the window and full screen during the game.
+Alt+Enter switches between windowed and fullscreen during the game.
 
 ## Building on Linux
 
@@ -49,54 +49,6 @@ cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-## How to Run
-
-* Run Launcher:
-  `./build/clonk_launcher`
-
-* Host a lobby:
-  `./build/clonk "Knights.c4f/Dunkelfels.c4s" "Knights.c4d" "Objects.c4d" --lobby`
-
-* Join a server:
-  `./build/clonk "Joki.c4p" --join=127.0.0.1`
-
-  The spelling of the original (`/Lobby`, `/Join:127.0.0.1`) works as well. `./build/clonk --help` and
-  `./build/clonk_server --help` list all options.
-
-* Note on Port Forwarding:
-  If hosting a game behind a router, you must forward TCP port 11111 to the host machine. Players who
-  join do not need to forward anything.
-
-  Network games work together with the original Clonk Planet 4.65: either side can host.
-
-* Run a dedicated server:
-  `./build/clonk_server "Easy.c4f/Goldmine.c4s" "Objects.c4d"`
-
-  Players join it like any other game, also with the original Clonk Planet 4.65. The round stands still
-  until the first player joins, ends when the last one leaves, and then starts again from the beginning.
-
-  It uses the port above and the same `clonk.ini` as the game: `LocalName` is the name of the server,
-  and with `MasterServerSignUp=1` it is in the list of the master server. For its own settings, start it
-  with `CLONK_CONFIG=server.ini`.
-
-  To build only the two servers (needs nothing but zlib): `cmake -B build -S . -DCLONK_BUILD_GAME=OFF`
-
-* Run a master server (the list of open network games; the original one at www.clonk.de is gone):
-  `./build/masterserver`
-
-  It uses port 80, the only one the original game can connect to. On Linux this port needs extra
-  rights: `sudo setcap cap_net_bind_service=+ep build/masterserver` (again after each build).
-  For another port: `./build/masterserver 8080`, with `:8080` added to the address (not possible in
-  the original game).
-
-  Enter the address of the server in the network options of the launcher, or in `clonk.ini`:
-
-  ```ini
-  [Network]
-  MasterServerAddress=my.server.example
-  MasterServerSignUp=1
-  ```
-
 ## Configuration
 
 Settings are stored per user in `clonk.ini` (the original used the registry, `HKCU\Software\RedWolf Design\Clonk 4`):
@@ -104,19 +56,6 @@ Settings are stored per user in `clonk.ini` (the original used the registry, `HK
 * Linux: `~/.config/clonk-planet/clonk.ini` (or `$XDG_CONFIG_HOME/clonk-planet`)
 * Windows: `%APPDATA%\Clonk Planet\clonk.ini`
 
-On Linux the launcher adds itself to the application menu on its first start
-(`~/.local/share/applications/clonk_launcher.desktop`), and again when the game folder has moved.
-Delete the file to remove the entry; it does not come back.
-
-`clonk.ini` is created on the first start from the defaults in `planet_data/clonk.ini`. The environment variable `CLONK_CONFIG` selects a different file. Each registry key is a section, e.g.:
-
-```ini
-[General]
-Language=US
-
-[Network]
-LocalName=Clonk
-```
 
 ## Registration codes
 ```
