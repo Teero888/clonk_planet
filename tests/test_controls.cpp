@@ -9,6 +9,7 @@
 #include "Font.h"
 #include "HotKey.h"
 #include "ListBox.h"
+#include "RichEdit.h"
 #include "ScrollBar.h"
 #include "Trackbar.h"
 #include "UpDown.h"
@@ -177,6 +178,39 @@ int main(int argc, char **argv) {
 
 
     // the list box: sorted insertion, selection by mouse and keys, notifications, scroll bar
+    {
+        // a scroll bar that went away with a short text comes back with a long one
+        Window w({200, 120}, "scroll bar test");
+        std::string text;
+        for (int i = 0; i < 30; i++)
+            text += "line\n";
+        auto *rich = new RichEdit(&w);
+        rich->setFont(font);
+        rich->setGeometry(Rect::xywh(0, 0, 90, 100));
+        for (int round = 0; round < 2; round++) {
+            rich->setText(text);
+            CHECK(rich->scrollBarShown(SB_VERT));
+            rich->setText("");
+            CHECK(!rich->scrollBarShown(SB_VERT));
+        }
+        // the height alone decides too
+        rich->setText("a\nb\nc");
+        CHECK(!rich->scrollBarShown(SB_VERT));
+        rich->setGeometry(Rect::xywh(0, 0, 90, 20));
+        CHECK(rich->scrollBarShown(SB_VERT));
+        rich->setGeometry(Rect::xywh(0, 0, 90, 100));
+        CHECK(!rich->scrollBarShown(SB_VERT));
+
+        auto *list = new ListBox(&w);
+        list->setGeometry(Rect::xywh(100, 0, 90, 100));
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 30; i++)
+                list->addString("item");
+            CHECK(list->scrollBarShown(SB_VERT));
+            list->resetContent();
+            CHECK(!list->scrollBarShown(SB_VERT));
+        }
+    }
     {
         Window w({200, 160}, "list box test");
         // the dialog's WS_BORDER becomes the client edge

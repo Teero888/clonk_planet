@@ -269,10 +269,9 @@ void RichEdit::updateScrollBar() {
 }
 
 void RichEdit::resized() {
-  if (formatRect().width() != layout_width_) {
+  if (formatRect().width() != layout_width_)
     layout();
-    updateScrollBar();
-  }
+  updateScrollBar(); // the page is the height
   scrollTo(scroll_y_);
   update();
 }

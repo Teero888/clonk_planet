@@ -124,11 +124,8 @@ void Control::setScrollInfo(int bar, const ScrollInfo &info, bool disable_no_scr
   const bool show = disable_no_scroll || b->info().min < b->maxPos();
   if (show == b->isVisibleFlag())
     return;
+  // the style bits stay as they are: the controls read them as "may have a scroll bar"
   b->setVisible(show);
-  if (show)
-    style_ |= bar == SB_VERT ? WS_VSCROLL : WS_HSCROLL;
-  else
-    style_ &= ~(bar == SB_VERT ? WS_VSCROLL : WS_HSCROLL);
   layoutNonClient();
   update();
   resized();

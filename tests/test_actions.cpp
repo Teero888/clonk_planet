@@ -8,6 +8,7 @@
 #include "MainWindow.h"
 #include "PlayerProperties.h"
 #include "Res.h"
+#include "ScrollBar.h"
 #include "TextDoc.h"
 
 #include <algorithm>
@@ -260,6 +261,15 @@ int main(int argc, char **argv) {
 
         // the developer view: Duplicate, Unpack and Pack, external editing
         launcher::setCfg("Developer\\Active", "1");
+        // the description's scroll bar comes back after switching to the developer view and back
+        auto *desc = dynamic_cast<RichEdit *>(w.item(MainWindow::IDC_DESC));
+        const ItemPath goldmine = root.child("Easy.c4f").child("Goldmine.c4s");
+        CHECK(desc != nullptr);
+        for (bool developer : {false, true, false}) {
+            w.setDeveloperView(developer);
+            w.selectPath(goldmine);
+            CHECK(w.developerView() == developer && desc && desc->scrollBarShown(SB_VERT));
+        }
         w.setDeveloperView(true);
         w.selectPath(root.child("New.c4f"));
         w.duplicateItem();
