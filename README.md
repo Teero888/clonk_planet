@@ -64,9 +64,8 @@ cmake --build build
   `./build/clonk_server --help` list all options.
 
 * Note on Port Forwarding:
-  If hosting a game behind a router, you must forward these ports to the host machine:
-  - Port 11111 (TCP) - Control connection
-  - Port 11112 (TCP) - Input connection
+  If hosting a game behind a router, you must forward TCP port 11111 to the host machine. Players who
+  join do not need to forward anything.
 
   Network games work together with the original Clonk Planet 4.65: either side can host.
 
@@ -76,7 +75,7 @@ cmake --build build
   Players join it like any other game, also with the original Clonk Planet 4.65. The round stands still
   until the first player joins, ends when the last one leaves, and then starts again from the beginning.
 
-  It uses the ports above and the same `clonk.ini` as the game: `LocalName` is the name of the server,
+  It uses the port above and the same `clonk.ini` as the game: `LocalName` is the name of the server,
   and with `MasterServerSignUp=1` it is in the list of the master server. For its own settings, start it
   with `CLONK_CONFIG=server.ini`.
 

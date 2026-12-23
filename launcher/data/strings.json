@@ -543,7 +543,13 @@
   "51923": "Text",
   "51924": "Video",
   "51925": "Zip-Archiv",
-  "52000": "http://www.clonk.de"
+  "52000": "http://www.clonk.de",
+  "53000": "Computername:",
+  "53001": "IP-Adresse:",
+  "53002": "Weitere Adressen:",
+  "53003": "Router:",
+  "53004": "Kein Netzwerk gefunden",
+  "53005": "Mitspieler im gleichen Netzwerk können dem Spiel unter der IP-Adresse beitreten. Mitspieler aus dem Internet brauchen die öffentliche Adresse des Routers, der den TCP-Port 11111 an diesen Computer weiterleiten muss."
  },
  "US": {
   "50000": "Accept",
@@ -1090,7 +1096,13 @@
   "51924": "Video",
   "51925": "Zip archive",
   "52000": "http://www.clonk.de",
-  "52344": "Clonk 4"
+  "52344": "Clonk 4",
+  "53000": "Computer name:",
+  "53001": "IP address:",
+  "53002": "Other addresses:",
+  "53003": "Router:",
+  "53004": "No network found",
+  "53005": "Players in the same network can join with the IP address. Players on the Internet need the public address of the router, which has to forward TCP port 11111 to this computer."
  },
  "MFC": {
   "61440": "Öffnen",

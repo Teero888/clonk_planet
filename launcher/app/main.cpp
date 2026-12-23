@@ -19,6 +19,7 @@
 #include "ClonkDialog.h"
 #include "DefinitionDB.h"
 #include "IDSelectDlg.h"
+#include "NetInfo.h"
 #include "NetStartDialog.h"
 #include "OptionsDialog.h"
 #include "PlayerProperties.h"
@@ -285,11 +286,13 @@ int main(int argc, char **argv) {
     return ok ? 0 : 1;
   }
   if (render_path && window_name) {
-    // --window about, credits, help or a help topic (t134.html)
+    // --window about, credits, netinfo, help or a help topic (t134.html)
     const std::string name = window_name;
     std::unique_ptr<ui::Window> win;
     if (name == "about" || name == "credits")
       win = std::make_unique<PictureDialog>(&w, name == "about" ? 1000 : 1010, name == "about" ? aboutText() : "");
+    else if (name == "netinfo")
+      win = std::make_unique<NetInfoDialog>(&w, readNetInfo());
     else
       win = help::testWindow(&w, name == "help" ? "" : name);
     win->open();

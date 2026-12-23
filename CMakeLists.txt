@@ -145,7 +145,7 @@ add_library(launcher_app STATIC ${LAUNCHER_APP_SRC_FILES} standard/src/StdIniReg
 target_include_directories(launcher_app PUBLIC ${CMAKE_SOURCE_DIR}/launcher/app ${CMAKE_SOURCE_DIR}/launcher/common)
 target_link_libraries(launcher_app PUBLIC launcher_toolkit ${CMAKE_DL_LIBS})
 if(WIN32)
-    target_link_libraries(launcher_app PUBLIC ws2_32 winmm)
+    target_link_libraries(launcher_app PUBLIC ws2_32 iphlpapi winmm)
 endif()
 
 add_executable(clonk_launcher WIN32 launcher/app/main.cpp)

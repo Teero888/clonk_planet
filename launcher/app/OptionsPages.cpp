@@ -8,6 +8,7 @@
 #include "FileDialog.h"
 #include "Launcher.h"
 #include "ListBox.h"
+#include "NetInfo.h"
 #include "Res.h"
 #include "Skin.h"
 #include "Trackbar.h"
@@ -16,12 +17,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-
-#ifdef _WIN32
-#include <winsock2.h>
-#else
-#include <unistd.h>
-#endif
 
 using namespace ui;
 
@@ -37,7 +32,7 @@ bool sameText(const std::string &a, const char *b) {
 }
 
 // The first of the programs found in the PATH, started without waiting
-void runTool(std::initializer_list<const char *> programs, const std::vector<std::string> &args = {}) {
+void runTool(std::initializer_list<const char *> programs) {
   const char *path = getenv("PATH");
 #ifdef _WIN32
   const char sep = ';';
@@ -57,17 +52,10 @@ void runTool(std::initializer_list<const char *> programs, const std::vector<std
         continue;
       const std::string file = (std::filesystem::path(dir) / p).string();
       std::error_code ec;
-      if (std::filesystem::is_regular_file(file, ec) && App::startProcess(file, args, {}, nullptr))
+      if (std::filesystem::is_regular_file(file, ec) && App::startProcess(file, {}, {}, nullptr))
         return;
     }
   }
-}
-
-std::string hostName() {
-  char name[256] = {};
-  if (gethostname(name, sizeof(name) - 1) != 0)
-    return "localhost";
-  return name;
 }
 
 std::string upper(std::string s) {
@@ -522,14 +510,8 @@ OptNetworkPage::OptNetworkPage(Widget *parent) : OptPage(3018, parent) {
     if (code == LBN_DBLCLK)
       onEdit();
   };
-  // PageNetwork::OnIpConfigClicked runs winipcfg.exe: the network settings
-  button(IDC_IPCONFIG)->onClick = [] {
-#ifdef _WIN32
-    runTool({"control.exe"}, {"ncpa.cpl"});
-#else
-    runTool({"nm-connection-editor"});
-#endif
-  };
+  // PageNetwork::OnIpConfigClicked runs winipcfg.exe
+  button(IDC_IPCONFIG)->onClick = [this] { NetInfoDialog(dialog(), readNetInfo()).exec(); };
   // PageNetwork::OnInitDialog
   enableControls(checked(IDC_ACTIVE));
 }

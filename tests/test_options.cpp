@@ -6,6 +6,7 @@
 #include "HotKey.h"
 #include "Launcher.h"
 #include "ListBox.h"
+#include "NetInfo.h"
 #include "OptionsDialog.h"
 #include "Res.h"
 #include "TabControl.h"
@@ -142,6 +143,42 @@ int main(int argc, char **argv) {
             usleep(10000);
         CHECK(fs::exists(started));
         dlg.button(IDCANCEL)->click();
+    }
+
+    {
+        // the IP configuration: without a network, and with several adapters
+        NetInfoDialog none(&owner, NetInfo{"PLANET", {}, ""});
+        CHECK(none.item(NetInfoDialog::IDC_VALUES)->text() == "PLANET\n" + res::str(53004));
+        NetInfoDialog some(&owner, NetInfo{"PLANET", {{"192.168.1.20", "eth0"}, {"10.8.0.2", "tun0"}, {"10.9.0.2", "tun1"}}, "192.168.1.1"});
+        CHECK(some.item(NetInfoDialog::IDC_VALUES)->text() == "PLANET\n192.168.1.20 (eth0)\n10.8.0.2 (tun0)\n10.9.0.2 (tun1)\n192.168.1.1");
+        CHECK(some.item(NetInfoDialog::IDC_NAMES)->height() == 5 * some.item(NetInfoDialog::IDC_NAMES)->font().height());
+        CHECK(some.height() > none.height() && some.button(IDOK)->geometry().bottom < some.height());
+        CHECK(!readNetInfo().host_name.empty());
+
+        // the button opens it, also while the network is off; Escape closes it
+        launcher::setCfg("Network\\Active", "0");
+        OptionsDialog dlg(&owner, true);
+        dlg.open();
+        int shown = 0;
+        const int timer = App::startTimer(5, [&] {
+            for (Window *w : App::windows())
+                if (auto *d = dynamic_cast<NetInfoDialog *>(w); d && d->inModalLoop()) {
+                    shown++;
+                    KeyEvent escape;
+                    escape.key = VK_ESCAPE;
+                    d->injectKey(escape, true);
+                    return;
+                }
+        });
+        const Button *ip = dlg.page(NETWORK)->button(2052);
+        const Point p = ip->mapToWindow({ip->width() / 2, ip->height() / 2});
+        dlg.injectMouseMove(p);
+        dlg.injectMouseButton(p, MouseButton::Left, true, 0);
+        dlg.injectMouseButton(p, MouseButton::Left, false, 0);
+        App::stopTimer(timer);
+        CHECK(shown == 1);
+        dlg.button(IDCANCEL)->click();
+        launcher::setCfg("Network\\Active", "1");
     }
 
     {

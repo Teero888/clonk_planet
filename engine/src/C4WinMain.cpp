@@ -51,7 +51,7 @@ static const char *szHelp =
     "  -h, --help            Show this help and exit\n"
     "\n"
     "Relative paths of these files start at the planet_data folder next to the program.\n"
-    "Players connect to the TCP ports 11111 and 11112.\n"
+    "Players connect to the TCP port 11111.\n"
     "\n"
     "Environment:\n"
     "  CLONK_CONFIG=<file>   Use this file (full path) instead of the clonk.ini of the user\n"
