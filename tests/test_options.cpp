@@ -6,6 +6,7 @@
 #include "HotKey.h"
 #include "Launcher.h"
 #include "ListBox.h"
+#include "MenuEntry.h"
 #include "NetInfo.h"
 #include "OptionsDialog.h"
 #include "Res.h"
@@ -143,6 +144,36 @@ int main(int argc, char **argv) {
             usleep(10000);
         CHECK(fs::exists(started));
         dlg.button(IDCANCEL)->click();
+    }
+
+    {
+        // the entry in the application menu: written once, again for another folder
+        namespace fs = std::filesystem;
+        const fs::path data = fs::temp_directory_path() / "clonk_test_menu_entry", file = data / "applications/clonk_launcher.desktop";
+        fs::remove_all(data);
+        setenv("XDG_DATA_HOME", data.c_str(), 1);
+        auto text = [&] {
+            std::ifstream in(file);
+            return std::string((std::istreambuf_iterator<char>(in)), {});
+        };
+        CHECK(updateMenuEntry("/games/Clonk Planet/clonk_launcher", "/games/Clonk Planet/icon.png"));
+        CHECK(text().find("\nExec=\"/games/Clonk Planet/clonk_launcher\"\nTryExec=/games/Clonk Planet/clonk_launcher\nIcon=/games/Clonk Planet/icon.png\n") != std::string::npos);
+        CHECK(!updateMenuEntry("/games/Clonk Planet/clonk_launcher", "/games/Clonk Planet/icon.png"));
+        // deleted by the user: it stays away
+        fs::remove(file);
+        CHECK(!updateMenuEntry("/games/Clonk Planet/clonk_launcher", "/games/Clonk Planet/icon.png"));
+        CHECK(!fs::exists(file));
+        // the folder moved; special characters
+        CHECK(updateMenuEntry("/a$b/100%/clonk_launcher", "/a$b/100%/icon.png"));
+        CHECK(text().find("\nExec=env \"/a\\\\$b/100%%/clonk_launcher\"\nTryExec=/a$b/100%/clonk_launcher\n") != std::string::npos);
+        CHECK(updateMenuEntry("/new/clonk_launcher", "/new/icon.png"));
+        CHECK(text().find("/a$b") == std::string::npos);
+        // an entry the user made is not touched
+        std::ofstream(file) << "[Desktop Entry]\nName=Mine\n";
+        CHECK(!updateMenuEntry("/other/clonk_launcher", "/other/icon.png"));
+        CHECK(text() == "[Desktop Entry]\nName=Mine\n");
+        fs::remove_all(data);
+        unsetenv("XDG_DATA_HOME");
     }
 
     {

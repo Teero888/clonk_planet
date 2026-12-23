@@ -28,6 +28,7 @@
 #include "ListView.h"
 #include "MainWindow.h"
 #include "Menu.h"
+#include "MenuEntry.h"
 #include "Music.h"
 #include "QuickStart.h"
 #include "About.h"
@@ -326,6 +327,9 @@ int main(int argc, char **argv) {
     ui::App::shutdown();
     return ok ? 0 : 1;
   }
+#if !defined(_WIN32) && !defined(__APPLE__)
+  updateMenuEntry((dir / "clonk_launcher").string(), res::path("icon", 6007));
+#endif
   // ExplorerDlg::OnInitDialog: the music, then the quick start screen
   music::update();
   w.startNetwork();

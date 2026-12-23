@@ -104,7 +104,11 @@ Settings are stored per user in `clonk.ini` (the original used the registry, `HK
 * Linux: `~/.config/clonk-planet/clonk.ini` (or `$XDG_CONFIG_HOME/clonk-planet`)
 * Windows: `%APPDATA%\Clonk Planet\clonk.ini`
 
-It is created on the first start from the defaults in `planet_data/clonk.ini`. The environment variable `CLONK_CONFIG` selects a different file. Each registry key is a section, e.g.:
+On Linux the launcher adds itself to the application menu on its first start
+(`~/.local/share/applications/clonk_launcher.desktop`), and again when the game folder has moved.
+Delete the file to remove the entry; it does not come back.
+
+`clonk.ini` is created on the first start from the defaults in `planet_data/clonk.ini`. The environment variable `CLONK_CONFIG` selects a different file. Each registry key is a section, e.g.:
 
 ```ini
 [General]
