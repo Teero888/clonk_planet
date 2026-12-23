@@ -230,14 +230,16 @@ void TabControl::drawTab(Canvas &c, int index, bool selected) {
     c.pixel(corners[i].x, corners[i].y, behind[i]);
   // over the pane's left edge a row further (ScenarioPropertiesGame.png, not in ..Equipment.png)
   const int BL = selected && L == 0 ? B + 1 : B;
+  // over the pane's right edge as well, to its shadow
+  const int BR = selected && R == width() - 1 ? B + 1 : B;
   c.vline(L, T + 2, BL + 1, sysColor(COLOR_BTNHIGHLIGHT));
   c.vline(L + 1, T + 2, BL + 1, sysColor(COLOR_3DLIGHT));
   c.pixel(L + 1, T + 1, sysColor(COLOR_BTNHIGHLIGHT));
   c.hline(L + 2, R - 1, T, sysColor(COLOR_BTNHIGHLIGHT));
   c.hline(L + 2, R - 1, T + 1, sysColor(COLOR_3DLIGHT));
   c.pixel(R - 1, T + 1, sysColor(COLOR_3DDKSHADOW));
-  c.vline(R - 1, T + 2, B + 1, sysColor(COLOR_BTNSHADOW));
-  c.vline(R, T + 2, B + 1, sysColor(COLOR_3DDKSHADOW));
+  c.vline(R - 1, T + 2, BR + 1, sysColor(COLOR_BTNSHADOW));
+  c.vline(R, T + 2, BR + 1, sysColor(COLOR_3DDKSHADOW));
   if (selected && hasFocus())
     // the DC keeps the button face as background, owner drawn or not (ScenarioPropertiesGame.png)
     c.focusRect(r.inflated(-3, -3), rgb(0, 0, 0), sysColor(COLOR_BTNFACE));

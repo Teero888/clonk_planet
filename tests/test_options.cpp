@@ -147,6 +147,30 @@ int main(int argc, char **argv) {
     }
 
     {
+        // the frame has no gap below the selected tab, on the left and on the right
+        OptionsDialog dlg(&owner);
+        dlg.open();
+        const TabControl *tabs = nullptr;
+        for (Widget *c : dlg.children())
+            if (auto *t = dynamic_cast<TabControl *>(c))
+                tabs = t;
+        for (int page = PROGRAM; page <= NETWORK && tabs; page++) {
+            dlg.setActivePage(page);
+            const Image image = dlg.render();
+            const Rect r = tabs->geometry(), item = tabs->itemRect(page);
+            for (int y = r.top + tabs->paneTop() - 3; y < r.top + tabs->paneTop() + 6; y++) {
+                if (item.left <= 2)
+                    CHECK(image.pixel(r.left, y) == sysColor(COLOR_BTNHIGHLIGHT));
+                if (item.right >= r.width() - 2) {
+                    CHECK(image.pixel(r.right - 1, y) == sysColor(COLOR_3DDKSHADOW));
+                    CHECK(image.pixel(r.right - 2, y) == sysColor(COLOR_BTNSHADOW));
+                }
+            }
+        }
+        CHECK(tabs != nullptr);
+    }
+
+    {
         // the entry in the application menu: written once, again for another folder
         namespace fs = std::filesystem;
         const fs::path data = fs::temp_directory_path() / "clonk_test_menu_entry", file = data / "applications/clonk_launcher.desktop";
