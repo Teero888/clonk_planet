@@ -9,7 +9,6 @@
 #include <array>
 #include <memory>
 
-class Joystick;
 
 namespace ui {
 class HotKey;
@@ -75,7 +74,6 @@ private:
   void assign(int ctrl, int button_id);
   std::array<int, 12> buttons_{}; // Config.Gamepad.Button
   std::array<int, 12> state_{};   // highlighted icons
-  std::unique_ptr<Joystick> joystick_;
   int timer_ = 0, wait_timer_ = 0;
   unsigned last_pos_ = 0, last_buttons_ = 0;
   int assigning_ = -1, assign_button_ = 0;

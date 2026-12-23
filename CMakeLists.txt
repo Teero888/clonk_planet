@@ -143,7 +143,7 @@ add_custom_target(launcher_resources_sync ALL
 
 # The launcher's toolkit (launcher/ui): widgets drawn in software, windows with GLFW
 file(GLOB LAUNCHER_TOOLKIT_SRC_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/launcher/ui/*.cpp)
-add_library(launcher_toolkit STATIC ${LAUNCHER_TOOLKIT_SRC_FILES} standard/src/StdKey.cpp)
+add_library(launcher_toolkit STATIC ${LAUNCHER_TOOLKIT_SRC_FILES} standard/src/StdKey.cpp standard/src/StdJoystick.cpp)
 target_include_directories(launcher_toolkit PUBLIC ${CMAKE_SOURCE_DIR}/launcher/ui PRIVATE ${FREETYPE_INCLUDE_DIRS})
 target_link_libraries(launcher_toolkit PUBLIC OpenGL::GL glfw ZLIB::ZLIB ${FREETYPE_LIBRARIES} Threads::Threads)
 if(WIN32)
@@ -186,6 +186,11 @@ add_test(NAME explorer COMMAND test_explorer "${CMAKE_SOURCE_DIR}/planet_data" "
 
 add_executable(test_config tests/test_config.cpp launcher/common/ConfigManager.cpp standard/src/StdIniRegistry.cpp)
 add_test(NAME config COMMAND test_config)
+
+# the test has its own GLFW functions
+add_executable(test_joystick tests/test_joystick.cpp standard/src/StdJoystick.cpp)
+target_include_directories(test_joystick PRIVATE $<TARGET_PROPERTY:glfw,INTERFACE_INCLUDE_DIRECTORIES>)
+add_test(NAME joystick COMMAND test_joystick)
 
 add_executable(test_menu tests/test_menu.cpp)
 target_link_libraries(test_menu PRIVATE launcher_toolkit)

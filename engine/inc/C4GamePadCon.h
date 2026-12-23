@@ -10,9 +10,8 @@ public:
   BOOL Status;
   int Plr;
   int GamePad;
-  BOOL Extended;
-  DWORD Pos, Buttons;
-  DWORD LastPos, LastButtons;
+  unsigned int Pos, Buttons;
+  unsigned int LastPos, LastButtons;
   BOOL CallOkay;
 
 public:

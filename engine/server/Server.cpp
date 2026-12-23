@@ -130,8 +130,5 @@ bool MidiPlayer::Finished() { return true; }
 
 //--------------------------------- No input ------------------------------------------------------
 
-BOOL StdSetGamepadCalibration(int iMinX, int iMaxX, int iMinY, int iMaxY) { return FALSE; }
-BOOL StdGetGamepadCalibration(int &iMinX, int &iMaxX, int &iMinY, int &iMaxY) { return FALSE; }
-BOOL StdGetGamepad(int id, BOOL fExtended, DWORD &dwPos, DWORD &dwButtons) { return FALSE; }
-BOOL StdGetJoyPos(int id, BOOL fExtended, DWORD &dwXPos, DWORD &dwYPos, DWORD &dwButtons) { return FALSE; }
-int GetFirstSetBit(DWORD dwBitArray) { return -1; }
+void StdSetGamepadCalibration(int iMinX, int iMaxX, int iMinY, int iMaxY) {}
+bool StdGetGamepad(int id, unsigned int &dwPos, unsigned int &dwButtons) { return false; }

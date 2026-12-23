@@ -1,13 +1,15 @@
 /* Copyright (C) 1998-2000  Matthes Bender  RedWolf Design */
 
-/* Simple joystick handling with DirectInput 1 */
+/* Simple joystick handling, for the engine and the launcher */
 
-const DWORD PAD_None = 0, PAD_Up = 1, PAD_Down = 2, PAD_Left = 4, PAD_Right = 8;
+const unsigned int PAD_None = 0, PAD_Up = 1, PAD_Down = 2, PAD_Left = 4, PAD_Right = 8;
 
-BOOL StdSetGamepadCalibration(int iMinX, int iMaxX, int iMinY, int iMaxY);
-BOOL StdGetGamepadCalibration(int &iMinX, int &iMaxX, int &iMinY, int &iMaxY);
-BOOL StdGetGamepad(int id, BOOL fExtended, DWORD &dwPos, DWORD &dwButtons);
+// The range of the stick (0 to 65535), it grows with the positions seen
+void StdSetGamepadCalibration(int iMinX, int iMaxX, int iMinY, int iMaxY);
+void StdGetGamepadCalibration(int &iMinX, int &iMaxX, int &iMinY, int &iMaxY);
+void StdResetGamepadCalibration();
 
-BOOL StdGetJoyPos(int id, BOOL fExtended, DWORD &dwXPos, DWORD &dwYPos, DWORD &dwButtons);
+// Direction (stick or directional pad) and buttons of the game pad with this number, false if there is none
+bool StdGetGamepad(int id, unsigned int &dwPos, unsigned int &dwButtons);
 
-int GetFirstSetBit(DWORD dwBitArray); // Returns -1 if no bit is set
+int GetFirstSetBit(unsigned int dwBitArray); // Returns -1 if no bit is set

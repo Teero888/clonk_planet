@@ -4,7 +4,6 @@
 #include "Edit.h"
 #include "HotKey.h"
 #include "ImageList.h"
-#include "Joystick.h"
 #include "FileDialog.h"
 #include "Launcher.h"
 #include "ListBox.h"
@@ -13,6 +12,8 @@
 #include "Skin.h"
 #include "Trackbar.h"
 #include "UpDown.h"
+
+#include <StdJoystick.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -344,9 +345,9 @@ constexpr int ICON_UP = 4, ICON_LEFT = 6, ICON_DOWN = 7, ICON_RIGHT = 8;
 std::string buttonKey(int i) { return "Gamepad\\Button" + std::to_string(i + 1); }
 } // namespace
 
-OptGamepadPage::OptGamepadPage(Widget *parent) : OptPage(3014, parent), joystick_(std::make_unique<Joystick>()) {
+OptGamepadPage::OptGamepadPage(Widget *parent) : OptPage(3014, parent) {
   // FUN_00417320 (ctor): the calibration and the buttons from the config
-  Joystick::setCalibration(cfgInt("Gamepad\\MinX", 0), cfgInt("Gamepad\\MaxX", 0), cfgInt("Gamepad\\MinY", 0), cfgInt("Gamepad\\MaxY", 0));
+  StdSetGamepadCalibration(cfgInt("Gamepad\\MinX", 0), cfgInt("Gamepad\\MaxX", 0), cfgInt("Gamepad\\MinY", 0), cfgInt("Gamepad\\MaxY", 0));
   for (int i = 0; i < 12; i++)
     buttons_[i] = cfgInt(buttonKey(i), -1);
   for (int id : PAD_FIXED)
@@ -356,7 +357,7 @@ OptGamepadPage::OptGamepadPage(Widget *parent) : OptPage(3014, parent), joystick
     button(button_id)->onClick = [this, ctrl, button_id] { assign(ctrl, button_id); };
   }
   // PageGamepad::OnResetcalibrationClicked
-  button(IDC_RESET_CALIBRATION)->onClick = [] { Joystick::setCalibration(0, 0, 0, 0); };
+  button(IDC_RESET_CALIBRATION)->onClick = [] { StdResetGamepadCalibration(); };
   // FUN_00417980: a thread polls the game pad every 300 ms and posts the changes (WM_USER + 3)
   if (!App::offscreen())
     timer_ = App::startTimer(300, [this] { poll(); });
@@ -371,7 +372,7 @@ OptGamepadPage::~OptGamepadPage() {
 
 void OptGamepadPage::poll() {
   unsigned pos = 0, buttons = 0;
-  if (!joystick_->getGamepad(pos, buttons))
+  if (!StdGetGamepad(0, pos, buttons))
     return;
   if (pos != last_pos_ || buttons != last_buttons_) {
     last_pos_ = pos;
@@ -386,10 +387,10 @@ void OptGamepadPage::onJoystick(unsigned pos, unsigned buttons) {
     for (int i = 0; i < 12; i++)
       if (buttons_[i] - 1 == b)
         setState(i, (buttons >> b) & 1);
-  setState(ICON_UP, pos & Joystick::PAD_Up);
-  setState(ICON_LEFT, pos & Joystick::PAD_Left);
-  setState(ICON_DOWN, pos & Joystick::PAD_Down);
-  setState(ICON_RIGHT, pos & Joystick::PAD_Right);
+  setState(ICON_UP, pos & PAD_Up);
+  setState(ICON_LEFT, pos & PAD_Left);
+  setState(ICON_DOWN, pos & PAD_Down);
+  setState(ICON_RIGHT, pos & PAD_Right);
 }
 
 void OptGamepadPage::setState(int ctrl, bool on) {
@@ -404,7 +405,7 @@ void OptGamepadPage::assign(int ctrl, int button_id) {
   if (assigning_ >= 0)
     return;
   unsigned pos = 0, buttons = 0;
-  if (!joystick_->getGamepad(pos, buttons))
+  if (!StdGetGamepad(0, pos, buttons))
     return; // no game pad: nothing happens
   assigning_ = ctrl;
   assign_button_ = button_id;
@@ -412,11 +413,11 @@ void OptGamepadPage::assign(int ctrl, int button_id) {
   button(button_id)->setPressed(true);         // BM_SETSTATE
   wait_timer_ = App::startTimer(20, [this] {
     unsigned p = 0, b = 0;
-    const bool ok = joystick_->getGamepad(p, b);
+    const bool ok = StdGetGamepad(0, p, b);
     if (ok && b == 0)
       return;
     if (ok)
-      buttons_[assigning_] = Joystick::firstSetBit(b) + 1;
+      buttons_[assigning_] = GetFirstSetBit(b) + 1;
     button(assign_button_)->setPressed(false);
     item(IDC_PROMPT)->setText(res::str(50127));
     assigning_ = -1;
@@ -428,7 +429,7 @@ void OptGamepadPage::assign(int ctrl, int button_id) {
 // FUN_00417380
 void OptGamepadPage::apply() {
   int min_x, max_x, min_y, max_y;
-  Joystick::getCalibration(min_x, max_x, min_y, max_y);
+  StdGetGamepadCalibration(min_x, max_x, min_y, max_y);
   setCfgInt("Gamepad\\MinX", min_x);
   setCfgInt("Gamepad\\MaxX", max_x);
   setCfgInt("Gamepad\\MinY", min_y);

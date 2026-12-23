@@ -1,99 +1,97 @@
 /* Copyright (C) 1998-2000  Matthes Bender  RedWolf Design */
 
-/* Simple joystick handling with DirectInput 1 */
+/* Simple joystick handling, for the engine and the launcher */
 
-#include <Compat.h>
-#include <Compat.h>
-// #include <MMSystem.h>
-
-#include <Standard.h>
 #include <StdJoystick.h>
 
 #include <GLFW/glfw3.h>
 
-DWORD dwStdGamepadMaxX = 65535;
-DWORD dwStdGamepadMinX = 0;
-DWORD dwStdGamepadMaxY = 65535;
-DWORD dwStdGamepadMinY = 0;
+#include <algorithm>
 
-BOOL StdSetGamepadCalibration(int iMinX, int iMaxX, int iMinY, int iMaxY) {
-  dwStdGamepadMaxX = iMaxX;
-  dwStdGamepadMinX = iMinX;
-  dwStdGamepadMaxY = iMaxY;
-  dwStdGamepadMinY = iMinY;
-  return TRUE;
+// The rest position of the stick and the smallest distance from it that counts as a direction
+static const int StickCenter = 32768, StickMinRange = 3277;
+
+static int iStdGamepadMinX = 0, iStdGamepadMaxX = 65535, iStdGamepadMinY = 0, iStdGamepadMaxY = 65535;
+
+void StdSetGamepadCalibration(int iMinX, int iMaxX, int iMinY, int iMaxY) {
+  iStdGamepadMinX = iMinX;
+  iStdGamepadMaxX = iMaxX;
+  iStdGamepadMinY = iMinY;
+  iStdGamepadMaxY = iMaxY;
 }
 
-BOOL StdGetGamepadCalibration(int &iMinX, int &iMaxX, int &iMinY, int &iMaxY) {
-  iMaxX = dwStdGamepadMaxX;
-  iMinX = dwStdGamepadMinX;
-  iMaxY = dwStdGamepadMaxY;
-  iMinY = dwStdGamepadMinY;
-  return TRUE;
+void StdGetGamepadCalibration(int &iMinX, int &iMaxX, int &iMinY, int &iMaxY) {
+  iMinX = iStdGamepadMinX;
+  iMaxX = iStdGamepadMaxX;
+  iMinY = iStdGamepadMinY;
+  iMaxY = iStdGamepadMaxY;
 }
 
-BOOL StdGetGamepad(int id, BOOL fExtended, DWORD &dwPos, DWORD &dwButtons) {
-  int jid = (id == 0) ? GLFW_JOYSTICK_1 : GLFW_JOYSTICK_2;
-  if (!glfwJoystickPresent(jid))
-    return FALSE;
+void StdResetGamepadCalibration() { StdSetGamepadCalibration(StickCenter, StickCenter, StickCenter, StickCenter); }
 
-  int axis_count, button_count;
-  const float *axes = glfwGetJoystickAxes(jid, &axis_count);
-  const unsigned char *buttons = glfwGetJoystickButtons(jid, &button_count);
+// The buttons without the directional pad, which GLFW puts behind them
+static int GetButtonCount(int iJoystick) {
+  int iButtons = 0, iHats = 0;
+  glfwGetJoystickButtons(iJoystick, &iButtons);
+  glfwGetJoystickHats(iJoystick, &iHats);
+  return std::max(iButtons - 4 * iHats, 0);
+}
 
-  dwButtons = 0;
-  if (buttons) {
-    for (int i = 0; i < button_count && i < 32; i++) {
-      if (buttons[i] == GLFW_PRESS)
-        dwButtons |= (1 << i);
+// Some keyboards and mice are joysticks for the system as well: known game pads come first, then
+// everything with a stick and buttons
+static int FindGamepad(int id) {
+  for (const bool fKnown : {true, false})
+    for (int cnt = GLFW_JOYSTICK_1; cnt <= GLFW_JOYSTICK_LAST; cnt++) {
+      if (!glfwJoystickPresent(cnt) || (glfwJoystickIsGamepad(cnt) == GLFW_TRUE) != fKnown)
+        continue;
+      int iAxes = 0;
+      glfwGetJoystickAxes(cnt, &iAxes);
+      if (iAxes >= 2 && GetButtonCount(cnt) >= 2 && id-- == 0)
+        return cnt;
     }
-  }
+  return -1;
+}
 
+// -1, 0 or 1: a third of the range in one direction, like the original
+static int GetDirection(float fAxis, int &iMin, int &iMax) {
+  const int iPos = (int)((fAxis + 1.0f) * 32767.5f + 0.5f);
+  iMin = std::min(iMin, iPos);
+  iMax = std::max(iMax, iPos);
+  const int iRange = std::max(std::max(iMax - StickCenter, StickCenter - iMin) / 3, StickMinRange);
+  return iPos < StickCenter - iRange ? -1 : iPos > StickCenter + iRange ? 1 : 0;
+}
+
+bool StdGetGamepad(int id, unsigned int &dwPos, unsigned int &dwButtons) {
   dwPos = PAD_None;
-  if (axes && axis_count >= 2) {
-    if (axes[0] < -0.3f)
-      dwPos |= PAD_Left;
-    if (axes[0] > 0.3f)
-      dwPos |= PAD_Right;
-    if (axes[1] < -0.3f)
-      dwPos |= PAD_Up;
-    if (axes[1] > 0.3f)
-      dwPos |= PAD_Down;
-  }
-
-  return TRUE;
-}
-
-BOOL StdGetJoyPos(int id, BOOL fExtended, DWORD &dwXPos, DWORD &dwYPos, DWORD &dwButtons) {
-  int jid = (id == 0) ? GLFW_JOYSTICK_1 : GLFW_JOYSTICK_2;
-  if (!glfwJoystickPresent(jid))
-    return FALSE;
-
-  int axis_count, button_count;
-  const float *axes = glfwGetJoystickAxes(jid, &axis_count);
-  const unsigned char *buttons = glfwGetJoystickButtons(jid, &button_count);
-
   dwButtons = 0;
-  if (buttons) {
-    for (int i = 0; i < button_count && i < 32; i++) {
-      if (buttons[i] == GLFW_PRESS)
-        dwButtons |= (1 << i);
-    }
+  const int iJoystick = FindGamepad(id);
+  if (iJoystick < 0)
+    return false;
+
+  int iCount = 0;
+  if (const float *pAxes = glfwGetJoystickAxes(iJoystick, &iCount); pAxes && iCount >= 2) {
+    const int iX = GetDirection(pAxes[0], iStdGamepadMinX, iStdGamepadMaxX);
+    const int iY = GetDirection(pAxes[1], iStdGamepadMinY, iStdGamepadMaxY);
+    dwPos |= (iX < 0 ? PAD_Left : iX > 0 ? PAD_Right : PAD_None) | (iY < 0 ? PAD_Up : iY > 0 ? PAD_Down : PAD_None);
   }
 
-  dwXPos = 32768;
-  dwYPos = 32768;
-  if (axes && axis_count >= 2) {
-    dwXPos = (DWORD)((axes[0] + 1.0f) * 32767.5f);
-    dwYPos = (DWORD)((axes[1] + 1.0f) * 32767.5f);
-  }
+  // The directional pad moves as well
+  const unsigned char *pHats = glfwGetJoystickHats(iJoystick, &iCount);
+  if (pHats && iCount > 0 && !dwPos)
+    dwPos = (pHats[0] & GLFW_HAT_LEFT ? PAD_Left : PAD_None) | (pHats[0] & GLFW_HAT_RIGHT ? PAD_Right : PAD_None) |
+            (pHats[0] & GLFW_HAT_UP ? PAD_Up : PAD_None) | (pHats[0] & GLFW_HAT_DOWN ? PAD_Down : PAD_None);
 
-  return TRUE;
+  const int iButtons = std::min(GetButtonCount(iJoystick), 32);
+  if (const unsigned char *pButtons = glfwGetJoystickButtons(iJoystick, &iCount))
+    for (int cnt = 0; cnt < iButtons; cnt++)
+      if (pButtons[cnt] == GLFW_PRESS)
+        dwButtons |= 1u << cnt;
+  return true;
 }
 
-int GetFirstSetBit(DWORD dwBitArray) {
+int GetFirstSetBit(unsigned int dwBitArray) {
   for (int bitn = 0; bitn < 32; bitn++)
-    if (dwBitArray & ((DWORD)1 << bitn))
+    if (dwBitArray & (1u << bitn))
       return bitn;
 
   return -1;

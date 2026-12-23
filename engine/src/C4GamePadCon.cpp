@@ -11,7 +11,6 @@ C4GamePadControl::C4GamePadControl() {
   Pos = Buttons = 0;
   LastPos = LastButtons = 0;
   CallOkay = FALSE;
-  Extended = TRUE;
 }
 
 BOOL C4GamePadControl::Initialize(int iPlr, int iGamepad) {
@@ -25,14 +24,14 @@ BOOL C4GamePadControl::Initialize(int iPlr, int iGamepad) {
   return TRUE;
 }
 
-const int MaxGamePadButton = 10;
+const int MaxGamePadButton = 32;
 
 void C4GamePadControl::Execute() {
   // Not active
   if (!Status)
     return;
   // Get gamepad input
-  CallOkay = StdGetGamepad(GamePad, Extended, Pos, Buttons);
+  CallOkay = StdGetGamepad(GamePad, Pos, Buttons);
   // Evaluate changes and pass single controls
   if (CallOkay) {
     if (Pos != LastPos) {
@@ -46,7 +45,7 @@ void C4GamePadControl::Execute() {
         Game.LocalPlayerControl(Plr, COM_Down);
     }
     for (int iButton = 0; iButton < MaxGamePadButton; iButton++)
-      if ((Buttons & (1 << iButton)) && !(LastButtons & (1 << iButton)))
+      if ((Buttons & (1u << iButton)) && !(LastButtons & (1u << iButton)))
         for (int iCtrl = 0; iCtrl < C4MaxKey; iCtrl++)
           if (Config.Gamepad.Button[iCtrl] - 1 == iButton)
             Game.LocalPlayerControl(Plr, Control2Com(iCtrl));
@@ -59,7 +58,7 @@ BOOL C4GamePadControl::AnyButtonDown() {
   if (!Status)
     return FALSE;
 
-  if (StdGetGamepad(GamePad, Extended, Pos, Buttons))
+  if (StdGetGamepad(GamePad, Pos, Buttons))
     if (Buttons)
       return TRUE;
 
