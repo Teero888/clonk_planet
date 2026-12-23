@@ -288,12 +288,7 @@ static void DrawHardwareQuad(CGLSurface *src, CGLSurface *dst, int tx, int ty, i
 
   float midX = tx + twdt / 2.0f;
   float midY = ty + thgt / 2.0f;
-  float angle_rad;
-  if (!dst) {
-    angle_rad = angle * 3.14159265f / 180.0f;
-  } else {
-    angle_rad = -angle * 3.14159265f / 180.0f;
-  }
+  float angle_rad = angle * 3.14159265f / 180.0f;
   float s = sin(angle_rad);
   float c = cos(angle_rad);
 
