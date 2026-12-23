@@ -62,9 +62,10 @@ static const char *szHelp =
 static const char *szHelp =
     "Clonk Planet engine\n"
     "\n"
-    "Usage: clonk [options] [scenario.c4s] [player.c4p ...] [definitions.c4d ...]\n"
+    "Usage: clonk [options] <scenario.c4s> [player.c4p ...] [definitions.c4d ...]\n"
+    "       clonk [options] --join=<address> [player.c4p ...]\n"
     "\n"
-    "  [scenario.c4s]        The scenario to play; without one, the scenario menu opens\n"
+    "  <scenario.c4s>        The scenario to play (clonk_launcher has a menu to choose one)\n"
     "  [player.c4p ...]      Players that take part\n"
     "  [definitions.c4d ...] Object definitions to load\n"
     "\n"
@@ -85,6 +86,21 @@ static const char *szHelp =
     "  clonk Joki.c4p --join=127.0.0.1\n";
 #endif
 
+// Whether the command line has a scenario or a network game to join (see C4Game::ParseCommandLine)
+static bool HasGame(int argc, char **argv) {
+  for (int i = 1; i < argc; i++) {
+    if (SEqualNoCase(GetExtension(argv[i]), "c4s") || SEqualNoCase(GetExtension(argv[i]), "c4f"))
+      return true;
+#ifndef CLONK_SERVER
+    if (SEqualNoCase(argv[i], "--join") && i + 1 < argc)
+      return true;
+    if (SEqualNoCase(argv[i], "--join=", 7) || SEqualNoCase(argv[i], "/Join:", 6) || SSearchNoCase(argv[i], "clonk:"))
+      return true;
+#endif
+  }
+  return false;
+}
+
 int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++)
     if (SEqualNoCase(argv[i], "--help") || SEqual(argv[i], "-h")) {
@@ -93,6 +109,13 @@ int main(int argc, char **argv) {
       // Not return: the destructor of Application would save the settings, which are not loaded yet
       _Exit(0);
     }
+
+  // Like the original, which has nothing to show without a scenario
+  if (!HasGame(argc, argv)) {
+    fprintf(stderr, "No scenario specified.\n\n%s", szHelp);
+    fflush(stderr);
+    _Exit(C4XRV_Failure);
+  }
 
   for (int i = 1; i < argc; i++) {
     if (i > 1)

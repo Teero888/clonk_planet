@@ -29,7 +29,6 @@ public:
 protected:
   BOOL ActivateMenuMain();
   BOOL ActivateMenuNewPlayer();
-  BOOL ActivateMenuScenario();
   BOOL RegisterWindowClass(HINSTANCE hInst);
 };
 

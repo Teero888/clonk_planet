@@ -55,13 +55,6 @@ void C4FullScreen::Execute() {
   // Ensure viewport exists
   ViewportCheck();
 
-  // No scenario loaded: activate scenario menu
-  if (!Game.ScenarioFilename[0])
-    if (!Menu.IsActive()) {
-      printf("Activating scenario menu...\n");
-      ActivateMenuScenario();
-    }
-
   // Execute menu
   Menu.Execute();
 
@@ -128,14 +121,6 @@ BOOL C4FullScreen::MenuCommand(const char *szCommand) {
     return TRUE;
   }
 
-  // LoadScenario
-  if (SEqual2(szCommand, "LoadScenario:")) {
-    char szCmd[1024];
-    sprintf(szCmd, "%s Objects.c4d Twonky.c4p", szCommand + 13);
-    OpenGame(szCmd);
-    return TRUE;
-  }
-
   // JoinPlayer
   if (SEqual2(szCommand, "JoinPlayer:")) {
     Game.Input.AddJoinPlayer(szCommand + 11);
@@ -189,26 +174,4 @@ void C4FullScreen::CheckPlayerJoinMenu() {
       if (!Game.GraphicsSystem.MessageBoard.TypeIn)
         if (Game.GraphicsSystem.GetViewport(NO_OWNER))
           ActivateMenuNewPlayer();
-}
-BOOL C4FullScreen::ActivateMenuScenario() {
-  // Init menu
-  Menu.Init(C4FacetEx(), "Select Scenario", NO_OWNER, C4MN_Extra_None);
-  Menu.SetLocation(100, 100);
-
-  // Open Worlds.c4f
-  C4Group hGroup;
-  if (!hGroup.Open("Worlds.c4f"))
-    return FALSE;
-
-  // Add scenarios
-  char szEntry[_MAX_PATH + 1];
-  hGroup.ResetSearch();
-  while (hGroup.FindNextEntry("*.c4s", szEntry)) {
-    char szCmd[1024];
-    sprintf(szCmd, "LoadScenario:Worlds.c4f/%s", szEntry);
-    Menu.Add(szEntry, C4FacetEx(), szCmd);
-  }
-  hGroup.Close();
-
-  return TRUE;
 }

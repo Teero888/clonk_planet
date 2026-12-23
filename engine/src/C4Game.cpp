@@ -209,27 +209,6 @@ BOOL C4Game::Init(const char *szCmdLine) {
   printf("InitSystem...\n");
   InitSystem();
 
-  // Minimal init for menu if no scenario
-  if (!ScenarioFilename[0] && !DirectJoinAddress[0]) {
-    printf("Minimal init for menu...\n");
-    // Graphics
-    if (!GraphicsResource.Init())
-      return FALSE;
-    if (!GraphicsSystem.Init())
-      return FALSE;
-    GraphicsSystem.SetPalette();
-    GraphicsSystem.SetDarkColorTable();
-    // Sound & Music
-    if (Config.Sound.RXSound)
-      SoundSystem.Init();
-    if (Config.Sound.RXMusic)
-      MusicSystem.Init();
-    // Drive flags
-    GraphicsSystem.GraphicsGo = TRUE;
-    GameGo = TRUE;
-    return TRUE;
-  }
-
   // Loader screen
   char szParentfolder[_MAX_PATH + 1];
   GetParentPath(ScenarioFilename, szParentfolder, _MAX_PATH);

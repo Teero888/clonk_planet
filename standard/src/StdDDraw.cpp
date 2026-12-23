@@ -2,6 +2,10 @@
 #ifndef CLONK_SERVER
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#if !defined(_WIN32) && !defined(__APPLE__)
+#include <EngineIcon.h>
+#define CLONK_WINDOW_ICON
+#endif
 #else // The server has the surfaces in memory only
 typedef unsigned int GLuint;
 #endif
@@ -58,6 +62,42 @@ static void glfwErrorCallback(int error, const char *description) {
   DebugLog(buf);
   std::cerr << buf << std::endl;
 }
+
+#ifdef CLONK_WINDOW_ICON
+// The icon of the original engine (engine/res/cp.ico): its pictures with 256 colors
+static void SetWindowIcon(GLFWwindow *pWindow) {
+#ifdef GLFW_PLATFORM_WAYLAND
+  if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)
+    return; // no window icons there
+#endif
+  auto Get = [](size_t iPos, int iBytes) {
+    uint32_t iValue = 0;
+    while (iBytes--)
+      iValue = iValue << 8 | EngineIcon[iPos + iBytes];
+    return iValue;
+  };
+  std::vector<std::vector<unsigned char>> Pixels;
+  std::vector<GLFWimage> Images;
+  for (uint32_t cnt = 0; cnt < Get(4, 2); cnt++) {
+    // BITMAPINFOHEADER with twice the height, palette, picture and mask bottom up
+    const size_t iInfo = Get(6 + 16 * cnt + 12, 4), iPalette = iInfo + 40, iBits = iPalette + 256 * 4;
+    const int iWdt = Get(iInfo + 4, 4), iHgt = Get(iInfo + 8, 4) / 2;
+    if (Get(iInfo + 14, 2) != 8)
+      continue;
+    const int iPitch = (iWdt + 3) / 4 * 4, iMaskPitch = (iWdt + 31) / 32 * 4;
+    std::vector<unsigned char> RGBA;
+    for (int y = iHgt - 1; y >= 0; y--)
+      for (int x = 0; x < iWdt; x++) {
+        const unsigned char *pColor = &EngineIcon[iPalette + 4 * EngineIcon[iBits + y * iPitch + x]];
+        const bool fMasked = EngineIcon[iBits + iHgt * iPitch + y * iMaskPitch + x / 8] >> (7 - x % 8) & 1;
+        RGBA.insert(RGBA.end(), {pColor[2], pColor[1], pColor[0], (unsigned char)(fMasked ? 0 : 255)});
+      }
+    Pixels.push_back(std::move(RGBA));
+    Images.push_back({iWdt, iHgt, Pixels.back().data()});
+  }
+  glfwSetWindowIcon(pWindow, (int)Images.size(), Images.data());
+}
+#endif
 
 static void glfwWindowSizeCallback(GLFWwindow *window, int width, int height) {
   // Not used yet, engine uses fixed ResX/ResY
@@ -427,6 +467,9 @@ BOOL CStdDDraw::Init(HWND hWnd, BOOL Fullscreen, int iResX, int iResY, BOOL fUse
   if (!g_window)
     return FALSE;
   printf("glfwCreateWindow successful\n");
+#ifdef CLONK_WINDOW_ICON
+  SetWindowIcon(g_window);
+#endif
 
   glfwMakeContextCurrent(g_window);
   glfwSetWindowSizeCallback(g_window, glfwWindowSizeCallback);

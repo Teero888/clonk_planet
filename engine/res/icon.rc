@@ -1,0 +1,2 @@
+// The icon of the original engine. GLFW gives the window the icon with this name.
+GLFW_ICON ICON "cp.ico"
