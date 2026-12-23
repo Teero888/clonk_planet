@@ -106,6 +106,7 @@ public:
   void captureLost() override;
   void enabledChanged() override;
   void resized() override;
+  void fontChanged() override { relayout(); }
 
   // the keys of the combo box (from the edit too)
   bool comboKey(const KeyEvent &e);

@@ -76,6 +76,9 @@ int main(int argc, char **argv) {
         CHECK(checked(gfx, 2216) && !checked(gfx, 2215));
         OptPage *prog = dlg.page(PROGRAM);
         CHECK(prog->item<UpDown>(2262)->pos() == 9 && prog->item<ComboBox>(2105)->currentText() == "Comic Sans MS");
+        // the font list's button inside its frame, a line of the frontend font in the text field
+        ComboBox *face = prog->item<ComboBox>(2105);
+        CHECK(face->buttonRect().bottom == face->height() - 2 && face->edit()->height() == face->font().height());
         OptPage *net = dlg.page(NETWORK);
         ListBox *hosts = net->item<ListBox>(2197);
         CHECK(hosts->count() == 2 && hosts->itemText(1) == "beta.example");

@@ -167,6 +167,8 @@ public:
 protected:
   void textChanged();
   void layoutNonClient() override;
+  // After setFont: a control whose size depends on its font follows
+  virtual void fontChanged() {}
 
 private:
   ScrollBar *bars_[2] = {nullptr, nullptr};

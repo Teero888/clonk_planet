@@ -1,5 +1,6 @@
 #include "OptionsDialog.h"
 
+#include "ComboBox.h"
 #include "Edit.h"
 #include "ImageList.h"
 #include "Launcher.h"
@@ -43,6 +44,12 @@ OptPage::OptPage(int idd, Widget *parent) : DialogPage(parent, res::dialog(idd),
     // skinned dialogs would leave the frame line through the text
     if (Button *b = dynamic_cast<Button *>(c); b && b->type() == BS_GROUPBOX) {
       b->setBrush(Brush::tiled(&res::bitmap(skin::BMP_MARBLE), {-b->pos().x, -b->pos().y}));
+      continue;
+    }
+    // the font list just as high as a line of text: the usual 13/8 of the frontend font would reach
+    // into the labels below
+    if (ComboBox *cb = dynamic_cast<ComboBox *>(c)) {
+      cb->setItemHeight(cb->font().height());
       continue;
     }
     // check boxes and radio buttons as high as the font, around their old centre

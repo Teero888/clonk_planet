@@ -46,6 +46,7 @@ uint32_t Control::mnemonic() const { return mnemonicOf(text_); }
 
 void Control::setFont(std::shared_ptr<Font> font) {
   font_ = std::move(font);
+  fontChanged();
   update();
 }
 

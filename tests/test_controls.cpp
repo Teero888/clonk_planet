@@ -264,6 +264,14 @@ int main(int argc, char **argv) {
         CHECK(cb->height() == 13 * font->height() / 8 && cb->droppedHeight() == 150);
         CHECK(cb->buttonRect() == Rect(200 - 2 - scrollBarSize(), 2, 198, cb->height() - 2));
         CHECK(cb->edit() && cb->edit()->geometry() == Rect(3, 3, cb->buttonRect().left - 1, cb->height() - 3));
+        // another font (the skin's) changes the height with it: the button stays inside the frame
+        auto big = Font::load(argv[1], -16);
+        CHECK(big && big->height() > font->height());
+        cb->setFont(big);
+        CHECK(cb->height() == 13 * big->height() / 8 && cb->droppedHeight() == 150);
+        CHECK(cb->buttonRect().bottom == cb->height() - 2 && cb->edit()->geometry().bottom == cb->height() - 3);
+        cb->setFont(font);
+        CHECK(cb->height() == 13 * font->height() / 8 && cb->droppedHeight() == 150);
         std::vector<int> codes;
         cb->onCommand = [&](Control *, int code) {
             codes.push_back(code);
