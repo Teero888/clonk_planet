@@ -60,7 +60,8 @@ cmake --build build
 * Join a server:
   `./build/clonk "Joki.c4p" --join=127.0.0.1`
 
-  The spelling of the original (`/Lobby`, `/Join:127.0.0.1`) works as well.
+  The spelling of the original (`/Lobby`, `/Join:127.0.0.1`) works as well. `./build/clonk --help` and
+  `./build/clonk_server --help` list all options.
 
 * Note on Port Forwarding:
   If hosting a game behind a router, you must forward these ports to the host machine:

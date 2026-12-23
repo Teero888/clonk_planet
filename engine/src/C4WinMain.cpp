@@ -40,7 +40,60 @@ static int RunGame() {
   return C4XRV_Completed;
 }
 
+#ifdef CLONK_SERVER
+static const char *szHelp =
+    "Clonk Planet dedicated server: hosts network games without a player of its own\n"
+    "\n"
+    "Usage: clonk_server <scenario.c4s> [definitions.c4d ...]\n"
+    "\n"
+    "  <scenario.c4s>        The scenario to host; it starts again after each round\n"
+    "  [definitions.c4d ...] Object definitions to load\n"
+    "  -h, --help            Show this help and exit\n"
+    "\n"
+    "Relative paths of these files start at the planet_data folder next to the program.\n"
+    "Players connect to the TCP ports 11111 and 11112.\n"
+    "\n"
+    "Environment:\n"
+    "  CLONK_CONFIG=<file>   Use this file (full path) instead of the clonk.ini of the user\n"
+    "\n"
+    "Example:\n"
+    "  clonk_server Easy.c4f/Goldmine.c4s Objects.c4d\n";
+#else
+static const char *szHelp =
+    "Clonk Planet engine\n"
+    "\n"
+    "Usage: clonk [options] [scenario.c4s] [player.c4p ...] [definitions.c4d ...]\n"
+    "\n"
+    "  [scenario.c4s]        The scenario to play; without one, the scenario menu opens\n"
+    "  [player.c4p ...]      Players that take part\n"
+    "  [definitions.c4d ...] Object definitions to load\n"
+    "\n"
+    "Options:\n"
+    "  --lobby               Host a network game and wait for players in the lobby\n"
+    "  --join=<address>      Join the network game at this address\n"
+    "  --headless            Run with a hidden window\n"
+    "  -h, --help            Show this help and exit\n"
+    "\n"
+    "The spelling of the original (/Lobby, /Join:<address>) works as well.\n"
+    "Relative paths of these files start at the planet_data folder next to the program.\n"
+    "\n"
+    "Environment:\n"
+    "  CLONK_CONFIG=<file>   Use this file (full path) instead of the clonk.ini of the user\n"
+    "\n"
+    "Examples:\n"
+    "  clonk Knights.c4f/Dunkelfels.c4s Joki.c4p Knights.c4d Objects.c4d --lobby\n"
+    "  clonk Joki.c4p --join=127.0.0.1\n";
+#endif
+
 int main(int argc, char **argv) {
+  for (int i = 1; i < argc; i++)
+    if (SEqualNoCase(argv[i], "--help") || SEqual(argv[i], "-h")) {
+      fputs(szHelp, stdout);
+      fflush(stdout);
+      // Not return: the destructor of Application would save the settings, which are not loaded yet
+      _Exit(0);
+    }
+
   for (int i = 1; i < argc; i++) {
     if (i > 1)
       cmdLine += " ";
