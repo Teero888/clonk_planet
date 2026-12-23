@@ -200,6 +200,32 @@ int main(int argc, char **argv) {
             help_window->button(111)->click();
             CHECK(view->plainText() == welcome);
         }
+        {
+            // the arrows and squares (Wingdings in the original) are drawn, no '?' of the font
+            Window window({200, 60}, "");
+            auto *view = new HelpView(&window, "", WS_CHILD | WS_VISIBLE, 0);
+            view->setGeometry(window.rect());
+            auto image = [&](const std::string &text) {
+                view->setHtml("<body><p><span style=\"font-size:8pt;color:#ff0000\">" + text + "</span></p></body>");
+                return window.render();
+            };
+            auto differs = [](const Image &a, const Image &b) {
+                for (int y = 0; y < a.height(); ++y)
+                    for (int x = 0; x < a.width(); ++x)
+                        if (a.pixel(x, y) != b.pixel(x, y))
+                            return true;
+                return false;
+            };
+            const Image unknown = image("\xE2\x98\x83");
+            std::vector<Image> seen{unknown, image("")};
+            for (const char *symbol : {"\u2B05", "\u27A1", "\u2B06", "\u2B07", "\u2B08", "\u2B0B", "\u25A0"}) {
+                const Image drawn = image(symbol);
+                for (const Image &other : seen)
+                    CHECK(differs(drawn, other));
+                seen.push_back(drawn);
+                CHECK(view->plainText() == symbol);
+            }
+        }
         help::quit();
         App::processEvents(0);
         for (Window *o : App::windows())

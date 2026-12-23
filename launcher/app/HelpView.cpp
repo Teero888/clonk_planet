@@ -60,6 +60,34 @@ std::string decodeEntities(const std::string &s) {
   return out;
 }
 
+// The arrows and squares of the keyboard commands: Wingdings in Planet.hlp, no font of the
+// launcher has them
+std::shared_ptr<Image> symbolImage(const std::string &text, Color color) {
+  constexpr int N = 9;
+  static const char *const LEFT[N] = {"....#....", "...##....", "..###....", ".########", "#########", ".########", "..###....", "...##....", "....#...."};
+  static const char *const UP_RIGHT[N] = {"..#######", "...######", "....#####", "...######", "..#######", ".#####.##", "#####...#", ".###.....", "..#......"};
+  static const char *const SQUARE[N] = {".........", ".#######.", ".#######.", ".#######.", ".#######.", ".#######.", ".#######.", ".#######.", "........."};
+  // flip: right to left and top to bottom, turn: x and y exchanged
+  static const struct {
+    const char *text;
+    const char *const *rows;
+    bool flip, turn;
+  } SYMBOLS[] = {{"\u2B05", LEFT, false, false}, {"\u27A1", LEFT, true, false}, {"\u2B06", LEFT, false, true}, {"\u2B07", LEFT, true, true},
+                 {"\u2B08", UP_RIGHT, false, false}, {"\u2B0B", UP_RIGHT, true, false}, {"\u25A0", SQUARE, false, false}};
+  for (const auto &s : SYMBOLS) {
+    if (text != s.text)
+      continue;
+    auto image = std::make_shared<Image>(N, N);
+    for (int y = 0; y < N; ++y)
+      for (int x = 0; x < N; ++x) {
+        const int u = s.flip ? N - 1 - x : x, v = s.flip ? N - 1 - y : y;
+        image->setPixel(x, y, (s.turn ? s.rows[u][v] : s.rows[v][u]) == '#' ? color : 0);
+      }
+    return image;
+  }
+  return nullptr;
+}
+
 } // namespace
 
 HelpView::HelpView(Widget *parent, const std::string &dir, uint32_t style, uint32_t exstyle) : Control(parent, style, exstyle), dir_(dir) {
@@ -88,6 +116,7 @@ std::vector<HelpView::Block> HelpView::parse(const std::string &html, size_t &po
           r.color = 0xFF000000 | (Color)strtoul(color.c_str() + 1, nullptr, 16);
         if (!href.empty())
           r.color = rgb(0, 128, 0);
+        r.image = symbolImage(r.text, r.color);
         out.back().runs.push_back(std::move(r));
       }
       if (open == std::string::npos)
@@ -163,8 +192,10 @@ int HelpView::layoutParagraph(const Block &b, int x, int width, int y) {
     if (r.image) {
       if (break_before)
         pieces.emplace_back();
-      pieces.back().parts.push_back({Rect(0, 0, r.image->width(), r.image->height()), &r, {}});
-      pieces.back().width += r.image->width();
+      // a symbol takes the place of a character
+      const Size size = r.font ? Size{r.image->width() + 1, r.font->height()} : Size{r.image->width(), r.image->height()};
+      pieces.back().parts.push_back({Rect(0, 0, size.w, size.h), &r, r.text});
+      pieces.back().width += size.w;
       pieces.back().trailing = 0;
       break_before = false;
       continue;
@@ -200,14 +231,14 @@ int HelpView::layoutParagraph(const Block &b, int x, int width, int y) {
     int ascent = 0, descent = 0;
     for (size_t k = i; k < end; ++k)
       for (const Drawn &d : pieces[k].parts) {
-        const int a = d.run->image ? d.rect.height() : d.run->font->metrics().ascent;
+        const int a = d.run->font ? d.run->font->metrics().ascent : d.rect.height();
         ascent = std::max(ascent, a);
         descent = std::max(descent, d.rect.height() - a);
       }
     int px = x + (b.align == 1 ? (width - visible) / 2 : b.align == 2 ? width - visible : 0);
     for (size_t k = i; k < end; ++k)
       for (Drawn &d : pieces[k].parts) {
-        const int a = d.run->image ? d.rect.height() : d.run->font->metrics().ascent;
+        const int a = d.run->font ? d.run->font->metrics().ascent : d.rect.height();
         d.rect = Rect::xywh(px, y + ascent - a, d.rect.width(), d.rect.height());
         px += d.rect.width();
         drawn_.push_back(d);
@@ -299,7 +330,8 @@ void HelpView::paintClient(Canvas &c, const Rect &client) {
     if (r.bottom <= 0 || r.top >= client.bottom)
       continue;
     if (d.run->image) {
-      c.blitAlpha(*d.run->image, r.left, r.top);
+      // a symbol is centered on the capital letters
+      c.blitAlpha(*d.run->image, r.left, r.top + (d.run->font ? d.run->font->metrics().ascent + 1 - d.run->image->height() : 0));
       continue;
     }
     c.text(*d.run->font, r.left, r.top, d.text, d.run->color);
@@ -355,7 +387,7 @@ std::string HelpView::plainText() const {
   std::string out;
   int last = drawn_.empty() ? 0 : drawn_.front().rect.bottom;
   for (const Drawn &d : drawn_) {
-    if (d.run->image)
+    if (d.text.empty())
       continue;
     if (d.rect.bottom != last)
       out += '\n';

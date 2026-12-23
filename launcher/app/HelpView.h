@@ -38,7 +38,7 @@ public:
 private:
   struct Run {
     std::string text;
-    std::shared_ptr<ui::Image> image;
+    std::shared_ptr<ui::Image> image; // a picture, or with a text the symbol drawn for it
     std::shared_ptr<ui::Font> font;
     ui::Color color = 0xFF000000;
     std::string href;
