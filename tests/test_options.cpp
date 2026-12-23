@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <unistd.h>
 
 static int failures = 0;
@@ -114,6 +115,31 @@ int main(int argc, char **argv) {
     CHECK(launcher::cfg("Network\\LocalName") == "Tester");
     CHECK(launcher::cfg("Controls\\Kbd1Key1") == "90");
     CHECK(launcher::cfg("General\\FEFontSize") == "12");
+
+    {
+        // the volume button starts the mixer (here a script in the PATH). Clicked with the mouse: the
+        // frame around it is above it, but lets the mouse through
+        const fs::path mixer = tmp / "bin" / "pavucontrol", started = tmp / "mixer_started";
+        fs::create_directories(mixer.parent_path());
+        std::ofstream(mixer) << "#!/bin/sh\n: > '" << started.string() << "'\n";
+        fs::permissions(mixer, fs::perms::owner_all);
+        setenv("PATH", mixer.parent_path().c_str(), 1);
+
+        OptionsDialog dlg(&owner);
+        dlg.open();
+        dlg.setActivePage(SOUND);
+        Button *volume = dlg.page(SOUND)->button(2073);
+        const Point p = volume->mapToWindow({volume->width() / 2, volume->height() / 2});
+        dlg.injectMouseMove(p);
+        dlg.injectMouseButton(p, MouseButton::Left, true, 0);
+        CHECK(volume->isPressed());
+        dlg.injectMouseButton(p, MouseButton::Left, false, 0);
+        CHECK(!volume->isPressed());
+        for (int i = 0; i < 200 && !fs::exists(started); i++)
+            usleep(10000);
+        CHECK(fs::exists(started));
+        dlg.button(IDCANCEL)->click();
+    }
 
     {
         // Cancel keeps the configuration; the planet symbol's Properties open the network page

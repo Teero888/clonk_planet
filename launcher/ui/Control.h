@@ -199,6 +199,8 @@ public:
   Button(Widget *parent, const std::string &text = "", uint32_t style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, uint32_t exstyle = 0);
 
   uint32_t type() const { return style() & BS_TYPEMASK; }
+  // A group box may lie above the controls it frames
+  bool mouseTransparent() const override { return type() == BS_GROUPBOX; }
   bool isCheckBox() const;
   bool isRadio() const { return type() == BS_RADIOBUTTON || type() == BS_AUTORADIOBUTTON; }
   bool isPush() const { return type() == BS_PUSHBUTTON || type() == BS_DEFPUSHBUTTON || type() == BS_OWNERDRAW || type() == BS_USERBUTTON; }

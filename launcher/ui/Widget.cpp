@@ -161,7 +161,7 @@ Widget *Widget::childAt(Point p) {
     if (Widget *hit = c->childAt(p - c->geometry_.topLeft()))
       return hit;
   }
-  return this;
+  return mouseTransparent() ? nullptr : this;
 }
 
 void Widget::paint(Canvas &) {}

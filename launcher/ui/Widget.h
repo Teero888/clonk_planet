@@ -177,6 +177,8 @@ public:
   Point mapTo(const Widget *other, Point p) const { return other->mapFromWindow(mapToWindow(p)); }
   // The visible, topmost descendant (or this) at a local point; null outside
   Widget *childAt(Point p);
+  // HTTRANSPARENT: the mouse goes to what is below (the children still get it)
+  virtual bool mouseTransparent() const { return false; }
 
   // Painting: the canvas has the origin at the widget's top left and is clipped to it
   virtual void paint(Canvas &c);
